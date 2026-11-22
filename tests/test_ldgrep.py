@@ -1,6 +1,7 @@
 import argparse
 import logging
 import re
+import warnings
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -259,6 +260,131 @@ def test_run_configures_requested_log_level(
 
     assert ldgrep._run() == 1
     assert configured_levels == [expected]
+
+
+def test_tool_message_defaults_hide_warnings_and_digest_errors(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+) -> None:
+    files = [tmp_path / "first.pdf", tmp_path / "second.pdf"]
+    _prepare_cli(monkeypatch, "needle", str(tmp_path))
+    monkeypatch.setattr(ldgrep, "collect_files", lambda *args: files)
+
+    def fake_search(*args, **kwargs) -> int:
+        tool_logger = logging.getLogger("test_tool")
+        tool_logger.warning("optional feature unavailable")
+        tool_logger.error("document parse failed")
+        warnings.warn("deprecated parser API", UserWarning)
+        return 0
+
+    monkeypatch.setattr(ldgrep, "search_file", fake_search)
+
+    assert ldgrep._run() == 1
+
+    captured = capsys.readouterr()
+    assert "deprecated parser API" not in captured.out
+    assert "optional feature unavailable" not in captured.out
+    assert "Tool errors (digest):" in captured.out
+    assert "pdf: test_tool: document parse failed (2)" in captured.out
+    assert captured.out.index("Tool errors") < captured.out.index("Searched 2 files")
+    assert "deprecated parser API" not in captured.err
+    assert "document parse failed" not in captured.err
+
+
+def test_tool_warning_condense_includes_affected_files(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+) -> None:
+    first = tmp_path / "first.docx"
+    second = tmp_path / "second.docx"
+    _prepare_cli(
+        monkeypatch,
+        "needle",
+        str(tmp_path),
+        "--tool-warnings",
+        "condense",
+        "--tool-errors",
+        "hide",
+    )
+    monkeypatch.setattr(ldgrep, "collect_files", lambda *args: [first, second])
+
+    def fake_search(path: Path, *args, **kwargs) -> int:
+        if path == first:
+            warnings.warn("legacy metadata ignored", UserWarning)
+        return 0
+
+    monkeypatch.setattr(ldgrep, "search_file", fake_search)
+
+    assert ldgrep._run() == 1
+
+    captured = capsys.readouterr()
+    assert "Tool warnings (condense):" in captured.out
+    assert "docx: UserWarning: legacy metadata ignored (1)" in captured.out
+    assert f"{first} (1)" in captured.out
+    assert str(second) not in captured.out
+    assert "Tool errors" not in captured.out
+    assert "legacy metadata ignored" not in captured.err
+
+
+def test_tool_show_prints_each_tool_message(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "broken.pdf"
+    _prepare_cli(
+        monkeypatch,
+        "needle",
+        str(path),
+        "--tool-warnings",
+        "show",
+        "--tool-errors",
+        "show",
+    )
+    monkeypatch.setattr(ldgrep, "collect_files", lambda *args: [path])
+
+    def fake_search(*args, **kwargs) -> int:
+        tool_logger = logging.getLogger("test_tool")
+        tool_logger.warning("recoverable issue")
+        tool_logger.error("fatal parser issue")
+        warnings.warn("third-party warning", UserWarning)
+        return 0
+
+    monkeypatch.setattr(ldgrep, "search_file", fake_search)
+
+    assert ldgrep._run() == 1
+
+    captured = capsys.readouterr()
+    assert "WARNING: test_tool: recoverable issue" in captured.err
+    assert "ERROR: test_tool: fatal parser issue" in captured.err
+    assert "WARNING: UserWarning: third-party warning" in captured.err
+    assert "Tool warnings" not in captured.out
+    assert "Tool errors" not in captured.out
+
+
+def test_run_accepts_count_tool_mode(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "report.docx"
+    _prepare_cli(
+        monkeypatch, "needle", str(path), "--tool-errors", "count"
+    )
+    monkeypatch.setattr(ldgrep, "collect_files", lambda *args: [path])
+
+    def fake_search(*args, **kwargs) -> int:
+        logging.getLogger("test_tool").error("parse failed")
+        return 0
+
+    monkeypatch.setattr(ldgrep, "search_file", fake_search)
+
+    assert ldgrep._run() == 1
+
+    captured = capsys.readouterr()
+    assert "Tool errors: test_tool (1)" in captured.out
 
 
 def test_configure_logging_sets_custom_ocr_level() -> None:
@@ -578,7 +704,8 @@ def test_run_warns_and_continues_when_archive_cannot_be_read(
     assert ldgrep._run() == 1
 
     captured = capsys.readouterr()
-    assert f"Warning: cannot read archive {archive}: broken archive" in captured.err
+    assert f"cannot read archive {archive}: broken archive" not in captured.err
+    assert f"cannot read archive {archive}: broken archive" not in captured.out
     assert (
         "Searched 0 files, and 1 archives containing another 0 files." in captured.out
     )

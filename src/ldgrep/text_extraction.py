@@ -14,7 +14,7 @@ import zipfile
 import xml.etree.ElementTree as ET
 
 from .file_discovery import SUPPORTED_IMAGE_EXTENSIONS
-from .output import OCR_LOG_LEVEL
+from .output import OCR_LOG_LEVEL, capture_pymupdf_diagnostics
 
 OOXML_WORD_NAMESPACE = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 OOXML_DRAWING_NAMESPACE = "{http://schemas.openxmlformats.org/drawingml/2006/main}"
@@ -953,14 +953,15 @@ def extract_pdf_text_pymupdf(path: Path) -> list[str]:
 
     lines = []
 
-    with pymupdf.open(path) as doc:
-        for page_number, page in enumerate(doc, start=1):
-            lines.append(f"[PDF page {page_number}]")
+    with capture_pymupdf_diagnostics(pymupdf):
+        with pymupdf.open(path) as doc:
+            for page_number, page in enumerate(doc, start=1):
+                lines.append(f"[PDF page {page_number}]")
 
-            text = page.get_text("text") or ""
-            lines.extend(text.splitlines())
+                text = page.get_text("text") or ""
+                lines.extend(text.splitlines())
 
-        lines.extend(_extract_pdf_pymupdf_features(doc))
+            lines.extend(_extract_pdf_pymupdf_features(doc))
 
     return lines
 
@@ -990,71 +991,72 @@ def _extract_pdf_ocr(path: Path, min_text: int, ocr_lang: str) -> list[str]:
         ) from exc
 
     lines: list[str] = []
-    with pymupdf.open(path) as document:
-        pages = list(document)
-        page_text_lengths = [
-            len((page.get_text("text") or "").strip()) for page in pages
-        ]
-        seen_images: set[int] = set()
-        for page_number, (page, page_length) in enumerate(
-            zip(pages, page_text_lengths, strict=True), start=1
-        ):
-            _debug_ocr(
-                "PDF page %d: extracted %d text characters",
-                page_number,
-                page_length,
-            )
-            if page_length < min_text:
+    with capture_pymupdf_diagnostics(pymupdf):
+        with pymupdf.open(path) as document:
+            pages = list(document)
+            page_text_lengths = [
+                len((page.get_text("text") or "").strip()) for page in pages
+            ]
+            seen_images: set[int] = set()
+            for page_number, (page, page_length) in enumerate(
+                zip(pages, page_text_lengths, strict=True), start=1
+            ):
                 _debug_ocr(
-                    "PDF page %d OCR decision: whole-page OCR "
-                    "(%d < threshold %d)",
+                    "PDF page %d: extracted %d text characters",
+                    page_number,
+                    page_length,
+                )
+                if page_length < min_text:
+                    _debug_ocr(
+                        "PDF page %d OCR decision: whole-page OCR "
+                        "(%d < threshold %d)",
+                        page_number,
+                        page_length,
+                        min_text,
+                    )
+                    pixmap = page.get_pixmap(
+                        matrix=pymupdf.Matrix(300 / 72, 300 / 72),
+                        alpha=False,
+                    )
+                    lines.extend(
+                        _ocr_image(
+                            pixmap.tobytes("png"),
+                            f"PDF page {page_number}",
+                            ocr_lang,
+                        )
+                    )
+                    continue
+
+                _debug_ocr(
+                    "PDF page %d OCR decision: embedded-image OCR only "
+                    "(%d >= threshold %d)",
                     page_number,
                     page_length,
                     min_text,
                 )
-                pixmap = page.get_pixmap(
-                    matrix=pymupdf.Matrix(300 / 72, 300 / 72),
-                    alpha=False,
-                )
-                lines.extend(
-                    _ocr_image(
-                        pixmap.tobytes("png"),
-                        f"PDF page {page_number}",
-                        ocr_lang,
+                page_images = page.get_images(full=True)
+                for image_info in page_images:
+                    xref = image_info[0]
+                    if xref in seen_images:
+                        _debug_ocr(
+                            "PDF page %d, image %d: OCR skipped (already processed)",
+                            page_number,
+                            xref,
+                        )
+                        continue
+                    seen_images.add(xref)
+                    extracted = document.extract_image(xref)
+                    lines.extend(
+                        _ocr_image(
+                            extracted["image"],
+                            f"PDF page {page_number}, image {xref}",
+                            ocr_lang,
+                        )
                     )
-                )
-                continue
-
-            _debug_ocr(
-                "PDF page %d OCR decision: embedded-image OCR only "
-                "(%d >= threshold %d)",
-                page_number,
-                page_length,
-                min_text,
-            )
-            page_images = page.get_images(full=True)
-            for image_info in page_images:
-                xref = image_info[0]
-                if xref in seen_images:
+                if not page_images:
                     _debug_ocr(
-                        "PDF page %d, image %d: OCR skipped (already processed)",
-                        page_number,
-                        xref,
+                        "PDF page %d: OCR skipped (no embedded images)", page_number
                     )
-                    continue
-                seen_images.add(xref)
-                extracted = document.extract_image(xref)
-                lines.extend(
-                    _ocr_image(
-                        extracted["image"],
-                        f"PDF page {page_number}, image {xref}",
-                        ocr_lang,
-                    )
-                )
-            if not page_images:
-                _debug_ocr(
-                    "PDF page %d: OCR skipped (no embedded images)", page_number
-                )
 
     return lines
 

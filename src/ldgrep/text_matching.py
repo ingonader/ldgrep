@@ -5,7 +5,7 @@ from bisect import bisect_right
 from pathlib import Path
 
 from .file_discovery import SUPPORTED_IMAGE_EXTENSIONS
-from .output import print_file, print_error, progress_enabled
+from .output import print_file, progress_enabled, report_tool_message
 from .text_extraction import extract_text, track_ocr_activity
 
 logger = logging.getLogger("ldgrep")
@@ -284,7 +284,9 @@ def search_file(
             source_name,
             bool(ocr_activity.attempts),
         )
-        print_error(f"Warning: cannot read {source_name}: {exc}")
+        report_tool_message(
+            "warning", f"cannot read {source_name}: {exc}", source_name
+        )
         return 0
 
     # Keep line-local spans so multiline matches can be displayed on each line.

@@ -123,6 +123,17 @@ diagnostics. Use `--log-level OCR` for those details plus all text extracted
 by OCR. OCR-level logs may contain sensitive document text. Progress bars are
 disabled at INFO, DEBUG, and OCR.
 
+Warnings and errors from document-processing tools are controlled separately
+with `--tool-warnings` and `--tool-errors`. Each accepts `show` (print messages
+as they occur), `condense` (summarize messages, counts, and affected files),
+`digest` (summarize messages and counts), `count` (a compact count by tool or
+document type), or `hide`. Warnings default to `hide`; errors default to
+`count`. Digest and condensed summaries include each document type. Summaries
+appear before the final searched file count. MuPDF repetition notices are
+combined with their original warning and counted as the number of repetitions
+reported by MuPDF. For example, count mode can print `Tool errors: MuPDF (3),
+pypdf (2), docx (1)`.
+
 ## Command-line options
 
 Run `ldgrep --help` (or `uvx ldgrep --help`) to see the options in the terminal.
@@ -147,6 +158,8 @@ Run `ldgrep --help` (or `uvx ldgrep --help`) to see the options in the terminal.
 | `--sort KEY[ r]` |  | Sort ordinary files and archives before searching. `a` sorts alphabetically by fully resolved path; `c` sorts by change time; `t` by modification time (default); `u` by last access time. Time sorts place newest files first. Add `r` to reverse the selected order, e.g. `--sort tr` searches oldest-modified files first. `--sort r` reverses alphabetical order. |
 | `--color MODE` | `-c MODE` | Set match coloring to `auto`, `always`, or `never`. `auto` (the default) uses color when standard output is a terminal. |
 | `--log-level LEVEL` |  | Set logging detail to `OCR`, `DEBUG`, `INFO`, `WARNING` (default), `ERROR`, or `CRITICAL`. Logs are written to standard error. INFO reports one summary per processed file; DEBUG includes OCR decisions and diagnostics; OCR also prints text extracted by OCR. Progress bars are disabled at INFO, DEBUG, and OCR. |
+| `--tool-warnings MODE` |  | Control document-tool warnings: `show`, `condense`, `digest`, `count`, or `hide` (default). |
+| `--tool-errors MODE` |  | Control document-tool errors: `show`, `condense`, `digest`, `count`, or `hide` (default: `count`). |
 | `--help` | `-h` | Show the help text and exit. |
 
 Context counts must be non-negative. The `-C` option takes precedence over `-A` and `-B`.

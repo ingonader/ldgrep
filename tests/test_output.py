@@ -196,3 +196,94 @@ def test_show_search_progress_writes_nothing_when_disabled(
     output.show_search_progress(1, 1, "file.txt")
 
     assert stderr.getvalue() == ""
+
+
+def test_pymupdf_native_diagnostics_follow_tool_message_policies(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    callbacks = {"error": lambda message: None, "warning": lambda message: None}
+    old_error = callbacks["error"]
+    old_warning = callbacks["warning"]
+    mupdf = SimpleNamespace(
+        set_error_callback_s=SimpleNamespace(printfn=old_error),
+        set_warning_callback_s=SimpleNamespace(printfn=old_warning),
+        fz_set_error_callback=lambda callback: callbacks.__setitem__("error", callback),
+        fz_set_warning_callback=lambda callback: callbacks.__setitem__(
+            "warning", callback
+        ),
+        fz_flush_warnings=lambda: None,
+    )
+    collector = output.ToolMessageCollector("condense", "digest")
+
+    with collector.capture("document.pdf"):
+        with output.capture_pymupdf_diagnostics(SimpleNamespace(mupdf=mupdf)):
+            callbacks["error"]("PDF error: invalid layer config")
+            callbacks["error"]("format error: cmsOpenProfileFromMem failed")
+            callbacks["warning"]("invalid color profile")
+            callbacks["warning"]("... repeated 4 times...")
+
+    collector.print_summary()
+
+    captured = capsys.readouterr()
+    assert "Tool errors (digest):" in captured.out
+    assert "pdf: PDF error: invalid layer config (1)" in captured.out
+    assert (
+        "pdf: MuPDF error: format error: cmsOpenProfileFromMem failed (1)"
+        in captured.out
+    )
+    assert "Tool warnings (condense):" in captured.out
+    assert "pdf: MuPDF warning: invalid color profile (4)" in captured.out
+    assert "... repeated 4 times..." not in captured.out
+    assert "document.pdf (4)" in captured.out
+    assert callbacks["error"] is old_error
+    assert callbacks["warning"] is old_warning
+
+
+def test_tool_count_mode_groups_by_tool_or_document_type(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    collector = output.ToolMessageCollector("count", "count")
+    diagnostics = [
+        ("error", "MuPDF error: invalid PDF", "book.pdf", 3, "MuPDF"),
+        ("error", "pypdf: invalid page", "book.pdf", 2, "pypdf"),
+        ("error", "cannot read file", "report.docx", 1, None),
+    ]
+
+    for level, message, source, count, tool in diagnostics:
+        with collector.capture(source):
+            collector.add(level, message, source, count=count, tool=tool)
+
+    collector.print_summary()
+
+    assert capsys.readouterr().out == (
+        "Tool errors: MuPDF (3), pypdf (2), docx (1)\n"
+    )
+
+
+def test_pymupdf_show_combines_repetition_notice_with_warning(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    callbacks = {"warning": lambda message: None}
+    old_warning = callbacks["warning"]
+    mupdf = SimpleNamespace(
+        set_error_callback_s=SimpleNamespace(printfn=lambda message: None),
+        set_warning_callback_s=SimpleNamespace(printfn=old_warning),
+        fz_set_error_callback=lambda callback: None,
+        fz_set_warning_callback=lambda callback: callbacks.__setitem__(
+            "warning", callback
+        ),
+        fz_flush_warnings=lambda: None,
+    )
+    collector = output.ToolMessageCollector("show", "hide")
+
+    with collector.capture("document.pdf"):
+        with output.capture_pymupdf_diagnostics(SimpleNamespace(mupdf=mupdf)):
+            callbacks["warning"]("invalid color profile")
+            callbacks["warning"]("... repeated 4 times...")
+
+    captured = capsys.readouterr()
+    assert (
+        captured.err
+        == "WARNING: MuPDF warning: invalid color profile ... repeated 4 times...\n"
+    )
+    assert callbacks["warning"] is old_warning

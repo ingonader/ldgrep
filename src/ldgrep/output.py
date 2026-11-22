@@ -1,10 +1,218 @@
+from collections import Counter, defaultdict
+from collections.abc import Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 import logging
+import re
 import shutil
 import sys
 from pathlib import Path
+from types import ModuleType
+import warnings
 
 OCR_LOG_LEVEL = 5
 logging.addLevelName(OCR_LOG_LEVEL, "OCR")
+
+_active_tool_capture: ContextVar[tuple["ToolMessageCollector", str] | None] = (
+    ContextVar("active_tool_capture", default=None)
+)
+
+
+class ToolMessageCollector:
+    """Capture and summarize warnings and errors from document-processing tools."""
+
+    def __init__(self, warning_mode: str, error_mode: str) -> None:
+        self.modes = {"warning": warning_mode, "error": error_mode}
+        self.messages: dict[tuple[str, str, str | None, str], Counter[str]] = (
+            defaultdict(Counter)
+        )
+
+    def add(
+        self,
+        level: str,
+        message: str,
+        source: str,
+        count: int = 1,
+        display_message: str | None = None,
+        *,
+        tool: str | None = None,
+    ) -> None:
+        """Record a diagnostic and its document type.
+
+        Args:
+            level: Either `warning` or `error`.
+            message: Diagnostic text used for digest and condensed summaries.
+            source: File path or archive-member name that produced the message.
+            count: Number of occurrences represented by this diagnostic.
+            display_message: Optional expanded message used by `show` mode.
+            tool: Optional tool name used by the compact `count` mode.
+        """
+        mode = self.modes[level]
+        if mode == "hide":
+            return
+        if mode == "show":
+            print(
+                f"{level.upper()}: {display_message or message}",
+                file=sys.stderr,
+                flush=True,
+            )
+            return
+        member_name = source.rsplit("!/", maxsplit=1)[-1]
+        document_type = Path(member_name).suffix.lower().removeprefix(".") or "text"
+        self.messages[(level, document_type, tool, message)][source] += count
+
+    @contextmanager
+    def capture(self, source: str) -> Iterator[None]:
+        """Capture tool log records and Python warnings while processing a source."""
+        collector = self
+        active_token = _active_tool_capture.set((self, source))
+
+        class ToolLogHandler(logging.Handler):
+            def emit(self, record: logging.LogRecord) -> None:
+                active = _active_tool_capture.get()
+                if active is None or active[0] is not collector:
+                    return
+                if record.name == "ldgrep" or record.name.startswith("ldgrep."):
+                    return
+                level = "error" if record.levelno >= logging.ERROR else "warning"
+                if record.levelno >= logging.WARNING:
+                    collector.add(
+                        level,
+                        f"{record.name}: {record.getMessage()}",
+                        active[1],
+                        tool=record.name.partition(".")[0],
+                    )
+
+        root_logger = logging.getLogger()
+        handler = ToolLogHandler()
+        root_logger.addHandler(handler)
+        try:
+            with warnings.catch_warnings(record=True) as caught_warnings:
+                warnings.simplefilter("always")
+                try:
+                    yield
+                finally:
+                    for warning in caught_warnings:
+                        collector.add(
+                            "warning",
+                            f"{warning.category.__name__}: {warning.message}",
+                            source,
+                        )
+        finally:
+            root_logger.removeHandler(handler)
+            _active_tool_capture.reset(active_token)
+
+    def print_summary(self) -> None:
+        """Print the configured count, digest, or condensed summary."""
+        for level in ("warning", "error"):
+            mode = self.modes[level]
+            if mode not in ("digest", "condense", "count"):
+                continue
+            messages = [
+                (document_type, tool, message, sources)
+                for (
+                    message_level,
+                    document_type,
+                    tool,
+                    message,
+                ), sources in self.messages.items()
+                if message_level == level
+            ]
+            if not messages:
+                continue
+            if mode == "count":
+                counts: Counter[str] = Counter()
+                for document_type, tool, _, sources in messages:
+                    counts[tool or document_type] += sum(sources.values())
+                summary = ", ".join(
+                    f"{name} ({count})" for name, count in counts.items()
+                )
+                print(f"Tool {level}s: {summary}")
+                continue
+            print(f"Tool {level}s ({mode}):")
+            for document_type, _, message, sources in sorted(
+                messages, key=lambda item: (item[0], item[1] or "", item[2])
+            ):
+                print(f"  {document_type}: {message} ({sum(sources.values())})")
+                if mode == "condense":
+                    for source, count in sorted(sources.items()):
+                        print(f"    {source} ({count})")
+
+
+def report_tool_message(level: str, message: str, source: str) -> None:
+    """Report a tool warning or error using the active capture policy."""
+    active = _active_tool_capture.get()
+    if active is None:
+        print_error(f"{level.capitalize()}: {message}")
+    else:
+        active[0].add(level, message, source)
+
+
+@contextmanager
+def capture_pymupdf_diagnostics(pymupdf: ModuleType) -> Iterator[None]:
+    """Route native MuPDF diagnostics through the active tool-message policy."""
+    active = _active_tool_capture.get()
+    if active is None:
+        yield
+        return
+
+    mupdf = pymupdf.mupdf
+    error_callback = mupdf.set_error_callback_s.printfn
+    warning_callback = mupdf.set_warning_callback_s.printfn
+    set_error_callback = mupdf.fz_set_error_callback
+    set_warning_callback = mupdf.fz_set_warning_callback
+    collector, source = active
+    pending_warning: str | None = None
+
+    def flush_pending_warning(repeat_count: int = 1) -> None:
+        nonlocal pending_warning
+        if pending_warning is None:
+            return
+        message = pending_warning
+        if not message.startswith(("PDF warning:", "MuPDF warning:")):
+            message = f"MuPDF warning: {message}"
+        display_message = message
+        if repeat_count > 1:
+            display_message = f"{message} ... repeated {repeat_count} times..."
+        collector.add(
+            "warning",
+            message,
+            source,
+            count=repeat_count,
+            display_message=display_message,
+            tool="MuPDF",
+        )
+        pending_warning = None
+
+    def report_error(message: str) -> None:
+        if not message.startswith(("PDF error:", "MuPDF error:")):
+            message = f"MuPDF error: {message}"
+        collector.add("error", message, source, tool="MuPDF")
+
+    def report_warning(message: str) -> None:
+        nonlocal pending_warning
+        repetition = re.fullmatch(r"\.\.\. repeated (\d+) times\.\.\.", message)
+        if repetition and pending_warning is not None:
+            count = int(repetition.group(1))
+            if count > 0:
+                flush_pending_warning(count)
+                return
+        flush_pending_warning()
+        pending_warning = message
+
+    try:
+        set_error_callback(report_error)
+        set_warning_callback(report_warning)
+        try:
+            yield
+        finally:
+            try:
+                mupdf.fz_flush_warnings()
+            finally:
+                flush_pending_warning()
+    finally:
+        set_error_callback(error_callback)
+        set_warning_callback(warning_callback)
 
 
 def configure_colors(mode: str) -> tuple[str, str]:

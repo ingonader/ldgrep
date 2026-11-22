@@ -9,7 +9,6 @@ from pathlib import Path
 import tempfile
 
 import logging
-import warnings
 
 from .archive_handling import (
     archive_member_names,
@@ -31,6 +30,8 @@ from .output import (
     progress_enabled,
     show_search_progress,
     configure_colors,
+    ToolMessageCollector,
+    report_tool_message,
 )
 from .text_matching import compile_search_pattern, search_file
 
@@ -38,10 +39,9 @@ _logging_handler: logging.Handler | None = None
 
 
 def configure_logging(level: str = "WARNING") -> None:
-    """Configure CLI logging and reduce warning noise from PDF extraction.
+    """Configure CLI logging.
 
-    ldgrep log messages are sent to standard error. pypdf warnings are
-    suppressed while errors remain visible.
+    ldgrep log messages are sent to standard error.
 
     Args:
         level: Standard logging level name or the custom `OCR` level.
@@ -56,10 +56,6 @@ def configure_logging(level: str = "WARNING") -> None:
     logger.addHandler(_logging_handler)
     logger.setLevel(OCR_LOG_LEVEL if level == "OCR" else getattr(logging, level))
     logger.propagate = False
-
-    # Keep third-party parser warnings from obscuring search output.
-    logging.getLogger("pypdf").setLevel(logging.ERROR)
-    warnings.filterwarnings("ignore", module=r"pypdf(\.|$)")
 
 
 def parse_sort_spec(value: str) -> str:
@@ -382,7 +378,6 @@ def _run() -> int:
         type=str.upper,
         choices=("OCR", "DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"),
         default="WARNING",
-        metavar="LEVEL",
         help=(
             "Set logging detail to OCR (include recognized text), DEBUG, INFO, "
             "WARNING (default), ERROR, or CRITICAL. Logs are written to standard "
@@ -390,9 +385,34 @@ def _run() -> int:
         ),
     )
 
+    parser.add_argument(
+        "--tool-warnings",
+        choices=("show", "condense", "digest", "count", "hide"),
+        default="hide",
+        help=(
+            "How to report warnings from document-processing tools: show each "
+            "message, summarize messages and files (condense), summarize messages "
+            "and counts (digest), a count by tool or file type, or hide them. "
+            "Default: hide."
+        ),
+    )
+
+    parser.add_argument(
+        "--tool-errors",
+        choices=("show", "condense", "digest", "count", "hide"),
+        default="count",
+        help=(
+            "How to report errors from document-processing tools: show each "
+            "message, summarize messages and files (condense), summarize messages "
+            "and counts (digest), a count by tool or file type, or hide them. "
+            "Default: digest."
+        ),
+    )
+
     # Parse and normalize command-line options before discovering input files.
     args = parser.parse_args()
     configure_logging(args.log_level)
+    tool_messages = ToolMessageCollector(args.tool_warnings, args.tool_errors)
 
     # for interactive debugging:
     # args = parser.parse_args(["-a", "ishmael", str(Path(os.getcwd()).parent.parent)])
@@ -475,9 +495,14 @@ def _run() -> int:
     archive_members = []
     for archive_path in archives:
         try:
-            archive_type, member_names = archive_member_names(archive_path)
+            with tool_messages.capture(str(archive_path)):
+                archive_type, member_names = archive_member_names(archive_path)
         except Exception as exc:
-            print_error(f"\nWarning: cannot read archive {archive_path}: {exc}")
+            tool_messages.add(
+                "warning",
+                f"cannot read archive {archive_path}: {exc}",
+                str(archive_path),
+            )
             continue
 
         compressed_stream = archive_type == "compressed"
@@ -555,16 +580,17 @@ def _run() -> int:
 
     # Search ordinary files first, updating progress after each completed file.
     for path in files:
-        total_matches += search_file(
-            path,
-            pattern,
-            before,
-            after,
-            red,
-            reset,
-            args.matchlen,
-            **search_ocr_options(path),
-        )
+        with tool_messages.capture(str(path)):
+            total_matches += search_file(
+                path,
+                pattern,
+                before,
+                after,
+                red,
+                reset,
+                args.matchlen,
+                **search_ocr_options(path),
+            )
         files_searched += 1
         show_search_progress(
             files_searched,
@@ -597,28 +623,33 @@ def _run() -> int:
                 ):
                     member_path = temp_root / f"member{Path(member_name).suffix}"
                     display_name = f"{archive_path}!/{member_name}"
-                    try:
-                        with member_path.open("wb") as destination:
-                            copy_archive_member(
-                                archive_path,
-                                archive_type,
-                                member_name,
-                                destination,
+                    with tool_messages.capture(display_name):
+                        try:
+                            with member_path.open("wb") as destination:
+                                copy_archive_member(
+                                    archive_path,
+                                    archive_type,
+                                    member_name,
+                                    destination,
+                                )
+                            total_matches += search_file(
+                                member_path,
+                                pattern,
+                                before,
+                                after,
+                                red,
+                                reset,
+                                args.matchlen,
+                                display_name=member_name,
+                                link_path=archive_path,
+                                **search_ocr_options(member_path),
                             )
-                        total_matches += search_file(
-                            member_path,
-                            pattern,
-                            before,
-                            after,
-                            red,
-                            reset,
-                            args.matchlen,
-                            display_name=member_name,
-                            link_path=archive_path,
-                            **search_ocr_options(member_path),
-                        )
-                    except Exception as exc:
-                        print_error(f"\nWarning: cannot read {display_name}: {exc}")
+                        except Exception as exc:
+                            report_tool_message(
+                                "warning",
+                                f"cannot read {display_name}: {exc}",
+                                display_name,
+                            )
 
                     show_search_progress(
                         index,
@@ -633,6 +664,8 @@ def _run() -> int:
     # Print newline on stderr for correct printing afterwards.
     if progress_enabled():
         print("\r\033[K", end="", file=sys.stderr)
+
+    tool_messages.print_summary()
 
     # Print summary of searched files.
     if args.include_archives:
