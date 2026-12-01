@@ -351,7 +351,7 @@ def _run() -> int:
         "--sort",
         type=parse_sort_spec,
         default="t",
-        metavar="KEY",
+        choices=["a", "t", "c", "u", "ar", "tr", "cr", "ur"],
         help=(
             "Sort ordinary files and archives before searching. 'a' sorts "
             + "alphabetically by fully resolved path; 'c' by change time; "
