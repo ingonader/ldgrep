@@ -62,6 +62,11 @@ def _prepare_cli(monkeypatch: pytest.MonkeyPatch, *args: str) -> None:
         (["needle", "input", "-B", "-1"], "Context values must be non-negative"),
         (["needle", "input", "-l", "0"], "Match length must be a positive integer"),
         (
+            ["needle", "input", "--maxdocs", "-1"],
+            "Maximum documents must be non-negative",
+        ),
+        (["needle", "input", "--maxhits", "-1"], "Maximum hits must be non-negative"),
+        (
             ["needle", "input", "--ocr-min-text", "-1"],
             "OCR minimum text threshold must be non-negative",
         ),
@@ -173,6 +178,76 @@ def test_run_searches_ordinary_files_with_parsed_options(
     assert "Searched 2 files (archives excluded by user)." in captured.out
 
 
+def test_run_limits_hits_per_document_with_context(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+) -> None:
+    first = tmp_path / "first.md"
+    second = tmp_path / "second.md"
+    first.write_text("needle one\nneedle two\nneedle three\n", encoding="utf-8")
+    second.write_text("needle four\nneedle five\nneedle six\n", encoding="utf-8")
+    _prepare_cli(
+        monkeypatch,
+        "needle",
+        str(tmp_path),
+        "--sort",
+        "a",
+        "--maxhits",
+        "2",
+        "--after-context",
+        "1",
+    )
+
+    assert ldgrep._run() == 0
+
+    captured = capsys.readouterr()
+    assert captured.out.count(": <needle>") == 4
+    assert "3- needle three" in captured.out
+    assert "3: <needle> three" not in captured.out
+    assert "1: <needle> four" in captured.out
+    assert "2: <needle> five" in captured.out
+    assert "3- needle six" in captured.out
+
+
+def test_run_limits_documents_across_files_and_archive_members(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+) -> None:
+    from zipfile import ZipFile
+
+    ordinary = tmp_path / "ordinary.md"
+    ordinary.write_text("needle ordinary\n", encoding="utf-8")
+    archive = tmp_path / "documents.zip"
+    with ZipFile(archive, "w") as archive_file:
+        archive_file.writestr("first.md", "needle first member\n")
+        archive_file.writestr("second.md", "needle second member\n")
+
+    _prepare_cli(
+        monkeypatch,
+        "needle",
+        str(tmp_path),
+        "--include-archives",
+        "--sort",
+        "a",
+        "--maxdocs",
+        "2",
+    )
+
+    assert ldgrep._run() == 0
+
+    captured = capsys.readouterr()
+    assert "<needle> ordinary" in captured.out
+    assert "<needle> first member" in captured.out
+    assert "needle second member" not in captured.out
+    assert "Searching 1 files in archives..." in captured.out
+    assert (
+        "Searched 1 files, and 1 archives containing another 1 files."
+        in captured.out
+    )
+
+
 @pytest.mark.parametrize(
     ("language_args", "expected_language"),
     [
@@ -262,7 +337,7 @@ def test_run_configures_requested_log_level(
     assert configured_levels == [expected]
 
 
-def test_tool_message_defaults_hide_warnings_and_digest_errors(
+def test_tool_message_defaults_hide_warnings_and_count_errors(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
     tmp_path: Path,
@@ -285,8 +360,7 @@ def test_tool_message_defaults_hide_warnings_and_digest_errors(
     captured = capsys.readouterr()
     assert "deprecated parser API" not in captured.out
     assert "optional feature unavailable" not in captured.out
-    assert "Tool errors (digest):" in captured.out
-    assert "pdf: test_tool: document parse failed (2)" in captured.out
+    assert "Tool errors: test_tool (2)" in captured.out
     assert captured.out.index("Tool errors") < captured.out.index("Searched 2 files")
     assert "deprecated parser API" not in captured.err
     assert "document parse failed" not in captured.err
@@ -637,7 +711,7 @@ def test_run_searches_matching_archive_members(
 ) -> None:
     archive = tmp_path / "documents.zip"
     member = "folder/needle.md"
-    search_calls: list[tuple[Path, str | None, Path | None]] = []
+    search_calls: list[tuple[Path, str | None, Path | None, int]] = []
 
     def copy_member(
         archive_path: Path, archive_type: str, member_name: str, destination
@@ -658,12 +732,15 @@ def test_run_searches_matching_archive_members(
         *,
         display_name: str | None = None,
         link_path: Path | None = None,
+        maxhits: int,
     ) -> int:
         assert path.read_bytes() == b"archive text"
-        search_calls.append((path, display_name, link_path))
+        search_calls.append((path, display_name, link_path, maxhits))
         return 1
 
-    _prepare_cli(monkeypatch, "needle", str(archive), "--include-archives")
+    _prepare_cli(
+        monkeypatch, "needle", str(archive), "--include-archives", "--maxhits", "2"
+    )
     monkeypatch.setattr(ldgrep, "collect_files", lambda *args: [])
     monkeypatch.setattr(ldgrep, "collect_archives", lambda *args: [archive])
     monkeypatch.setattr(
@@ -675,10 +752,11 @@ def test_run_searches_matching_archive_members(
     assert ldgrep._run() == 0
 
     assert len(search_calls) == 1
-    searched_path, display_name, link_path = search_calls[0]
+    searched_path, display_name, link_path, maxhits = search_calls[0]
     assert searched_path.suffix == ".md"
     assert display_name == member
     assert link_path == archive
+    assert maxhits == 2
     captured = capsys.readouterr()
     assert "Found 0 files, and 1 archives containing another 1 files..." in captured.out
     assert (

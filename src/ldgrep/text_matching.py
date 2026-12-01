@@ -212,6 +212,7 @@ def search_file(
     use_ocr: bool = False,
     ocr_min_text: int = 100,
     ocr_lang: str = "eng+deu",
+    maxhits: int | None = None,
 ) -> int:
     """Extract, search, and print a file's matching lines and context.
 
@@ -233,16 +234,20 @@ def search_file(
         ocr_min_text: Minimum PDF page-text characters before using
             embedded-image OCR instead of whole-page OCR for that page.
         ocr_lang: Tesseract language code or `+`-separated language codes.
+        maxhits: Optional maximum number of individual regex matches to display.
 
     Returns:
-        Number of matching lines found, or zero if extraction fails or there
-        are no matches.
+        Number of individual regex matches found, or zero if extraction fails
+        or there are no matches.
     """
     source_name = (
         f"{link_path}!/{display_name}"
         if link_path is not None and display_name is not None
         else display_name or str(path)
     )
+    if maxhits == 0:
+        return 0
+
     suffix = path.suffix.lower()
     is_image = suffix in SUPPORTED_IMAGE_EXTENSIONS
     ocr_enabled = is_image or use_ocr
@@ -287,9 +292,8 @@ def search_file(
         report_tool_message("warning", f"cannot read {source_name}: {exc}", source_name)
         return 0
 
-    # Keep line-local spans so multiline matches can be displayed on each line.
-    line_spans: list[list[tuple[int, int]]] = [[] for _ in lines]
-    matched_indexes: set[int] = set()
+    # Keep each regex hit separate so the limit counts matches, not lines.
+    hit_spans: list[list[tuple[int, int, int]]] = []
 
     if _contains_newline(pattern.pattern) and lines:
         text = "\n".join(lines)
@@ -300,24 +304,41 @@ def search_file(
             offset += len(line) + 1
 
         for match in pattern.finditer(text):
+            if maxhits is not None and len(hit_spans) >= maxhits:
+                break
             start_line = bisect_right(line_starts, match.start()) - 1
             end_line = bisect_right(line_starts, match.end()) - 1
+            spans = []
             for index in range(start_line, end_line + 1):
-                matched_indexes.add(index)
                 line_start = line_starts[index]
                 line_end = line_start + len(lines[index])
-                line_spans[index].append(
+                spans.append(
                     (
+                        index,
                         max(match.start(), line_start) - line_start,
                         min(match.end(), line_end) - line_start,
                     )
                 )
+            hit_spans.append(spans)
     else:
         for index, line in enumerate(lines):
-            spans = [(match.start(), match.end()) for match in pattern.finditer(line)]
-            if spans:
-                matched_indexes.add(index)
-                line_spans[index] = spans
+            if maxhits is not None and len(hit_spans) >= maxhits:
+                break
+            for match in pattern.finditer(line):
+                hit_spans.append(
+                    [
+                        (index, match.start(), match.end()),
+                    ]
+                )
+                if maxhits is not None and len(hit_spans) >= maxhits:
+                    break
+
+    line_spans: list[list[tuple[int, int]]] = [[] for _ in lines]
+    matched_indexes: set[int] = set()
+    for hit in hit_spans:
+        for index, start, end in hit:
+            matched_indexes.add(index)
+            line_spans[index].append((start, end))
 
     matches = sorted(matched_indexes)
 
@@ -381,4 +402,4 @@ def search_file(
         if (start != end) and (before + after > 0):
             print("---")
 
-    return len(matches)
+    return len(hit_spans)

@@ -129,6 +129,97 @@ def test_search_file_prints_matches_and_merged_context(
     assert captured.err == ""
 
 
+def test_search_file_limits_regex_hits_without_limiting_context(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "fake.txt"
+    _set_output_terminal_width(monkeypatch, terminal_width=40)
+    monkeypatch.setattr(
+        text_matching,
+        "extract_text",
+        lambda source: [
+            "before",
+            "needle one",
+            "between",
+            "needle two",
+            "after",
+        ],
+    )
+
+    count = text_matching.search_file(
+        path,
+        re.compile("needle"),
+        before=1,
+        after=1,
+        maxhits=1,
+    )
+
+    captured = capsys.readouterr()
+    assert count == 1
+    assert captured.out == (
+        "=" * 40 + "\n"
+        f"\r{path.resolve().as_uri()} \n"
+        "1- before\n"
+        "2: needle one\n"
+        "3- between\n"
+        "---\n"
+    )
+    assert "needle two" not in captured.out
+
+
+def test_search_file_maxhits_counts_occurrences_on_one_line(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "fake.txt"
+    _set_output_terminal_width(monkeypatch, terminal_width=40)
+    monkeypatch.setattr(
+        text_matching,
+        "extract_text",
+        lambda source: ["needle needle", "next"],
+    )
+
+    count = text_matching.search_file(
+        path,
+        re.compile("needle"),
+        before=0,
+        after=1,
+        red="<",
+        reset=">",
+        maxhits=1,
+    )
+
+    captured = capsys.readouterr()
+    assert count == 1
+    assert "1: <needle> needle\n2- next\n" in captured.out
+
+
+def test_search_file_with_zero_maxhits_does_not_extract(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+) -> None:
+    def fail_extraction(source: Path) -> list[str]:
+        pytest.fail("search should stop when maxhits is zero")
+
+    monkeypatch.setattr(text_matching, "extract_text", fail_extraction)
+
+    assert (
+        text_matching.search_file(
+            tmp_path / "fake.txt",
+            re.compile("needle"),
+            before=0,
+            after=0,
+            maxhits=0,
+        )
+        == 0
+    )
+    assert capsys.readouterr().out == ""
+
+
 def test_search_file_matches_multiple_lines_and_highlights_each_line(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
@@ -152,14 +243,13 @@ def test_search_file_matches_multiple_lines_and_highlights_each_line(
     )
 
     captured = capsys.readouterr()
-    assert count == 3
+    assert count == 1
     assert captured.out == (
         "=" * 40 + "\n"
         f"\r{path.resolve().as_uri()} \n"
         "2: <start>\n"
         "3: <middle>\n"
         "4: <end>\n"
-        "---\n"
     )
 
 
@@ -183,7 +273,7 @@ def test_search_file_multiline_anchors_match_each_line(
     )
 
     captured = capsys.readouterr()
-    assert count == 2
+    assert count == 1
     assert "2: second\n3: third\n" in captured.out
 
 

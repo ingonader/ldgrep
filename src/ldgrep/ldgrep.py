@@ -348,6 +348,22 @@ def _run() -> int:
     )
 
     parser.add_argument(
+        "--maxdocs",
+        type=int,
+        default=None,
+        metavar="N",
+        help="Limit the total number of documents searched, including archive members.",
+    )
+
+    parser.add_argument(
+        "--maxhits",
+        type=int,
+        default=None,
+        metavar="N",
+        help="Limit the number of individual regex matches displayed per document.",
+    )
+
+    parser.add_argument(
         "--sort",
         type=parse_sort_spec,
         default="t",
@@ -405,7 +421,7 @@ def _run() -> int:
             "How to report errors from document-processing tools: show each "
             "message, summarize messages and files (condense), summarize messages "
             "and counts (digest), a count by tool or file type, or hide them. "
-            "Default: digest."
+            "Default: count."
         ),
     )
 
@@ -431,6 +447,12 @@ def _run() -> int:
 
     if args.matchlen is not None and args.matchlen < 1:
         parser.error("Match length must be a positive integer")
+
+    if args.maxdocs is not None and args.maxdocs < 0:
+        parser.error("Maximum documents must be non-negative")
+
+    if args.maxhits is not None and args.maxhits < 0:
+        parser.error("Maximum hits must be non-negative")
 
     if args.ocr_min_text < 0:
         parser.error("OCR minimum text threshold must be non-negative")
@@ -546,6 +568,7 @@ def _run() -> int:
     # Print number of files, and number of archives and their content-files.
     files_searched = 0
     files_total = len(files)
+    files_to_search = files if args.maxdocs is None else files[: args.maxdocs]
     if args.include_archives:
         print(
             f"Found {files_total} files, and {len(archives)} archives containing another {len(archive_members)} files..."
@@ -554,9 +577,10 @@ def _run() -> int:
     else:
         archive_note = " (not searching archives)"
     print(f"Matched extentions in candidate files: {unique_extensions_str}")
-    print(f"Searching {files_total} files...{archive_note}")
+    print(f"Searching {len(files_to_search)} files...{archive_note}")
 
-    total_matches = 0
+    total_hits = 0
+    archive_members_searched = 0
 
     def search_ocr_options(path: Path) -> dict[str, object]:
         """Return the OCR settings that apply to this file.
@@ -578,10 +602,16 @@ def _run() -> int:
             }
         return {}
 
+    def search_hit_options() -> dict[str, int]:
+        """Return the per-document hit limit, if the user configured one."""
+        if args.maxhits is None:
+            return {}
+        return {"maxhits": args.maxhits}
+
     # Search ordinary files first, updating progress after each completed file.
-    for path in files:
+    for path in files_to_search:
         with tool_messages.capture(str(path)):
-            total_matches += search_file(
+            total_hits += search_file(
                 path,
                 pattern,
                 before,
@@ -590,11 +620,12 @@ def _run() -> int:
                 reset,
                 args.matchlen,
                 **search_ocr_options(path),
+                **search_hit_options(),
             )
         files_searched += 1
         show_search_progress(
             files_searched,
-            files_total,
+            len(files_to_search),
             path,
             bar_width=20,
             label="Files " if args.include_archives else "",
@@ -608,18 +639,25 @@ def _run() -> int:
         if files:
             if progress_enabled():
                 print("\r\033[K", end="", file=sys.stderr)
-        else:
+        elif not files_to_search:
             show_search_progress(0, 0, "No ordinary files", label="Files ")
             if progress_enabled():
                 print("\r\033[K", end="", file=sys.stderr)
-        print(f"Searching {len(archive_members)} files in archives...")
+
+        remaining_docs = (
+            len(archive_members)
+            if args.maxdocs is None
+            else max(0, args.maxdocs - files_searched)
+        )
+        archive_members_to_search = archive_members[:remaining_docs]
+        print(f"Searching {len(archive_members_to_search)} files in archives...")
 
         # Extract each selected member to a temporary file before reusing search_file.
-        if archive_members:
+        if archive_members_to_search:
             with tempfile.TemporaryDirectory(prefix="ldgrep_archive_") as temp_dir:
                 temp_root = Path(temp_dir)
                 for index, (archive_path, archive_type, member_name, _) in enumerate(
-                    archive_members, start=1
+                    archive_members_to_search, start=1
                 ):
                     member_path = temp_root / f"member{Path(member_name).suffix}"
                     display_name = f"{archive_path}!/{member_name}"
@@ -632,7 +670,7 @@ def _run() -> int:
                                     member_name,
                                     destination,
                                 )
-                            total_matches += search_file(
+                            total_hits += search_file(
                                 member_path,
                                 pattern,
                                 before,
@@ -643,6 +681,7 @@ def _run() -> int:
                                 display_name=member_name,
                                 link_path=archive_path,
                                 **search_ocr_options(member_path),
+                                **search_hit_options(),
                             )
                         except Exception as exc:
                             report_tool_message(
@@ -650,15 +689,16 @@ def _run() -> int:
                                 f"cannot read {display_name}: {exc}",
                                 display_name,
                             )
+                    archive_members_searched += 1
 
                     show_search_progress(
                         index,
-                        len(archive_members),
+                        len(archive_members_to_search),
                         archive_path.name,
                         bar_width=20,
                         label="Archives ",
                     )
-        else:
+        elif not archive_members:
             show_search_progress(0, 0, "No matching archive members", label="Archives ")
 
     # Print newline on stderr for correct printing afterwards.
@@ -670,12 +710,13 @@ def _run() -> int:
     # Print summary of searched files.
     if args.include_archives:
         print(
-            f"Searched {files_total} files, and {len(archives)} archives containing another {len(archive_members)} files."
+            f"Searched {files_searched} files, and {len(archives)} archives "
+            f"containing another {archive_members_searched} files."
         )
     else:
-        print(f"Searched {files_total} files (archives excluded by user).")
+        print(f"Searched {files_searched} files (archives excluded by user).")
 
-    return 0 if total_matches else 1
+    return 0 if total_hits else 1
 
 
 def main() -> int:

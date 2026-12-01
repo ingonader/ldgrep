@@ -15,6 +15,8 @@ The tool can search a single file or recursively search directories, and optiona
 Files with matches are displayed as `file:///path/to/file.ext` , which in some terminals (like KDE's `konsole`) is rendered as link to open this file with the system's configured editor. This was my inital motiviation to write this tool, and also the name derives from it ("link to document grep" -- hard to find a *grep name that is not already in use...)
 
 Matches are highlighted, and the tool can display context lines before/after matches, or limit the maximal line length around each match (useful for files with very long lines, to not clutter the results).
+Use `--maxdocs N` to limit how many documents are searched, and `--maxhits N`
+to limit matches per document. Context lines do not count toward the hit limit.
 
 Searches operate on extracted lines, and the search can span multiple lines when the search expression contains one or more `\n` sequences. In multiline mode, `^` and `$` match the beginning and end of any line; `.` does not match line breaks in either mode. 
 
@@ -155,6 +157,8 @@ Run `ldgrep --help` (or `uvx ldgrep --help`) to see the options in the terminal.
 | `--after-context N` | `-A N` | Print up to `N` lines after each matching line. Default: `0`. |
 | `--context N` | `-C N` | Print up to `N` lines before and after each match. This overrides `-A` and `-B` if they are also supplied. |
 | `--matchlen N` | `-l N` | Limit displayed line excerpts to approximately `N` characters, centered on each match. A match longer than this value is kept whole. Context-only lines are shortened from the beginning. Must be a positive integer. |
+| `--maxdocs N` |  | Limit the total number of documents searched, including archive members. Ordinary files are searched before archive members. Must be non-negative; without this option, all candidate documents are searched. |
+| `--maxhits N` |  | Limit the number of individual regex matches displayed per document. Context lines do not count toward this limit. Must be non-negative; without this option, all matches are displayed. |
 | `--sort KEY[r]` |  | Sort ordinary files and archives before searching. `a` sorts alphabetically by fully resolved path; `c` sorts by change time; `t` by modification time (default); `u` by last access time. Time sorts place newest files first. Add `r` to reverse the selected order, e.g. `--sort tr` searches oldest-modified files first. `--sort r` reverses alphabetical order. |
 | `--color MODE` | `-c MODE` | Set match coloring to `auto`, `always`, or `never`. `auto` (the default) uses color when standard output is a terminal. |
 | `--log-level LEVEL` |  | Set logging detail to `OCR`, `DEBUG`, `INFO`, `WARNING` (default), `ERROR`, or `CRITICAL`. Logs are written to standard error. INFO reports one summary per processed file; DEBUG includes OCR decisions and diagnostics; OCR also prints text extracted by OCR. Progress bars are disabled at INFO, DEBUG, and OCR. |
