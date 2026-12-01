@@ -284,9 +284,7 @@ def search_file(
             source_name,
             bool(ocr_activity.attempts),
         )
-        report_tool_message(
-            "warning", f"cannot read {source_name}: {exc}", source_name
-        )
+        report_tool_message("warning", f"cannot read {source_name}: {exc}", source_name)
         return 0
 
     # Keep line-local spans so multiline matches can be displayed on each line.
@@ -380,7 +378,7 @@ def search_file(
                 print(f"{line_number}- {line}")
 
         # Separator after each match (only if there is context)
-        if start != end:
+        if (start != end) and (before + after > 0):
             print("---")
 
     return len(matches)
