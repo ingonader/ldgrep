@@ -12,7 +12,10 @@ from pathlib import Path, PurePosixPath
 from typing import BinaryIO, Iterator
 
 from .output import progress_enabled
-from .regex_utils import find_excluded_directory_match
+from .regex_utils import (
+    find_excluded_directory_match,
+    is_included_directory_path,
+)
 
 ARCHIVE_SUFFIXES = (
     ".tar.gz",
@@ -115,6 +118,7 @@ def _iter_archive_candidates(
     exclude_patterns: list[re.Pattern[str]],
     excluded_paths: set[str] | None = None,
     excluded_path_patterns: dict[str, str] | None = None,
+    pathname_patterns: list[re.Pattern[str]] | None = None,
 ) -> Iterator[Path]:
     """Yield files at a path or recursively beneath a directory.
 
@@ -138,7 +142,12 @@ def _iter_archive_candidates(
         excluded_match = find_excluded_directory_match(
             relative_path.parent, exclude_patterns
         )
-        if excluded_match is None:
+        if (
+            excluded_match is None
+            and is_included_directory_path(
+                relative_path.parent, pathname_patterns or []
+            )
+        ):
             yield path
         elif excluded_paths is not None:
             excluded_directory, exclude_pattern = excluded_match
@@ -186,7 +195,15 @@ def _iter_archive_candidates(
                         excluded_path_patterns[excluded_path] = exclude_pattern.pattern
         dirnames[:] = kept_dirnames
         for filename in filenames:
-            yield current_path / filename
+            candidate = current_path / filename
+            relative_directory = current_path.relative_to(search_root)
+            if is_included_directory_path(
+                search_root.name
+                if current_path == search_root
+                else relative_directory,
+                pathname_patterns or [],
+            ):
+                yield candidate
 
 
 def collect_archives(
@@ -196,6 +213,7 @@ def collect_archives(
     exclude_patterns: list[re.Pattern[str]] | None = None,
     excluded_paths: set[str] | None = None,
     excluded_path_patterns: dict[str, str] | None = None,
+    pathname_patterns: list[re.Pattern[str]] | None = None,
 ) -> list[Path]:
     """Find supported archives at the given paths, independently of documents.
 
@@ -231,7 +249,11 @@ def collect_archives(
             continue
 
         for candidate in _iter_archive_candidates(
-            path, exclude_patterns, excluded_paths, excluded_path_patterns
+            path,
+            exclude_patterns,
+            excluded_paths,
+            excluded_path_patterns,
+            pathname_patterns,
         ):
             suffix = archive_suffix(candidate.name)
             if not candidate.is_file() or suffix is None:
@@ -381,6 +403,7 @@ def is_searchable_archive_member(
     excluded_paths: set[str] | None = None,
     archive_path: Path | None = None,
     excluded_path_patterns: dict[str, str] | None = None,
+    pathname_patterns: list[re.Pattern[str]] | None = None,
 ) -> bool:
     """Check whether an archive member passes its search filters.
 
@@ -430,6 +453,9 @@ def is_searchable_archive_member(
 
     return (
         excluded_match is None
+        and is_included_directory_path(
+            member_path.parent, pathname_patterns or []
+        )
         and is_allowed_extension(suffix, allowed_extensions)
         and (filename_pattern is None or filename_pattern.search(member_path.stem))
     )

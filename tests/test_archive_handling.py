@@ -316,3 +316,18 @@ def test_is_searchable_archive_member_records_excluded_directory() -> None:
     assert excluded_path_patterns == {
         "Archive.zip!/renv/library": r"/renv/library/"
     }
+
+
+def test_is_searchable_archive_member_includes_only_matching_directory() -> None:
+    assert archive_handling.is_searchable_archive_member(
+        "target/nested/moby-dick.md",
+        [re.compile(r"\.md")],
+        None,
+        pathname_patterns=[re.compile(r"target")],
+    )
+    assert not archive_handling.is_searchable_archive_member(
+        "source/nested/moby-dick.md",
+        [re.compile(r"\.md")],
+        None,
+        pathname_patterns=[re.compile(r"target")],
+    )

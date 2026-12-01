@@ -6,6 +6,7 @@ from pathlib import Path
 from .output import print_error, progress_enabled
 from .regex_utils import (
     find_excluded_directory_match,
+    is_included_directory_path,
     parse_regex_spec,
 )
 from .archive_handling import (
@@ -133,6 +134,7 @@ def collect_files(
     exclude_patterns: list[re.Pattern[str]] | None = None,
     excluded_paths: set[str] | None = None,
     excluded_path_patterns: dict[str, str] | None = None,
+    pathname_patterns: list[re.Pattern[str]] | None = None,
 ) -> list[Path]:
     """Find unique files matching extension, name, and directory filters.
 
@@ -156,6 +158,8 @@ def collect_files(
             directory patterns.
         excluded_path_patterns: Optional mapping of excluded paths to the
             pattern that matched them.
+        pathname_patterns: Optional expressions that only include matching
+            relative directory paths. An empty list includes all paths.
 
     Returns:
         Resolved matching file paths in the requested order.
@@ -163,6 +167,7 @@ def collect_files(
 
     allowed_extensions = get_allowed_extensions(formats)
     exclude_patterns = exclude_patterns or []
+    pathname_patterns = pathname_patterns or []
 
     files = set()
 
@@ -187,6 +192,9 @@ def collect_files(
                         excluded_path_patterns[excluded_path] = exclude_pattern.pattern
             if (
                 excluded_match is None
+                and is_included_directory_path(
+                    relative_path.parent, pathname_patterns
+                )
                 and is_allowed_extension(path.suffix, allowed_extensions)
                 and (
                     filename_pattern is None
@@ -239,6 +247,14 @@ def collect_files(
                         candidate = current_path / filename
                         if (
                             candidate.is_file()
+                            and is_included_directory_path(
+                                (
+                                    search_root.name
+                                    if current_path == search_root
+                                    else current_path.relative_to(search_root)
+                                ),
+                                pathname_patterns,
+                            )
                             and is_allowed_extension(
                                 candidate.suffix, allowed_extensions
                             )

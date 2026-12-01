@@ -23,7 +23,11 @@ from .file_discovery import (
     get_allowed_extensions,
     collect_files,
 )
-from .regex_utils import DEFAULT_EXCLUDE_DIRS_SPEC, compile_exclude_patterns
+from .regex_utils import (
+    DEFAULT_EXCLUDE_DIRS_SPEC,
+    compile_exclude_patterns,
+    compile_pathname_patterns,
+)
 from .output import (
     OCR_LOG_LEVEL,
     print_error,
@@ -228,6 +232,20 @@ def _run() -> int:
     )
 
     parser.add_argument(
+        "-p",
+        "--pathname",
+        default=None,
+        metavar="REGEXES",
+        help=(
+            "Comma-separated regular expressions matched against relative "
+            "directory paths (commas cannot appear inside an expression). "
+            "Only matching directories and their contents are included, "
+            "including archive members. There are no default patterns, "
+            "so by default all relative directory paths are searched."
+        ),
+    )
+
+    parser.add_argument(
         "-x",
         "--exclude",
         default=None,
@@ -260,7 +278,7 @@ def _run() -> int:
         action="store_true",
         help=(
             "Ignore case in the content pattern, file-name pattern, and "
-            + "directory-exclusion patterns."
+            + "directory pathname-inclusion and exclusion patterns."
         ),
     )
 
@@ -485,6 +503,14 @@ def _run() -> int:
     except re.error as exc:
         parser.error(f"Invalid directory exclusion regular expression: {exc}")
 
+    try:
+        pathname_patterns = compile_pathname_patterns(
+            args.pathname,
+            re.IGNORECASE if args.ignore_case else 0,
+        )
+    except re.error as exc:
+        parser.error(f"Invalid pathname inclusion regular expression: {exc}")
+
     excluded_paths: set[str] = set()
     excluded_path_patterns: dict[str, str] = {}
 
@@ -498,6 +524,7 @@ def _run() -> int:
         exclude_patterns,
         excluded_paths,
         excluded_path_patterns,
+        pathname_patterns,
     )
     files_unique_extensions = {path.suffix for path in files}
     archives = (
@@ -508,6 +535,7 @@ def _run() -> int:
             exclude_patterns,
             excluded_paths,
             excluded_path_patterns,
+            pathname_patterns,
         )
         if args.include_archives
         else []
@@ -540,6 +568,7 @@ def _run() -> int:
                 excluded_paths,
                 archive_path,
                 excluded_path_patterns,
+                pathname_patterns,
             )
         )
 

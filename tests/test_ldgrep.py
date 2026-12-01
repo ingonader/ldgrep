@@ -59,6 +59,10 @@ def _prepare_cli(monkeypatch: pytest.MonkeyPatch, *args: str) -> None:
             ["needle", "input", "--exclude", "["],
             "Invalid directory exclusion regular expression:",
         ),
+        (
+            ["needle", "input", "--pathname", "["],
+            "Invalid pathname inclusion regular expression:",
+        ),
         (["needle", "input", "-B", "-1"], "Context values must be non-negative"),
         (["needle", "input", "-l", "0"], "Match length must be a positive integer"),
         (
@@ -105,6 +109,7 @@ def test_run_searches_ordinary_files_with_parsed_options(
         exclude_patterns: list[re.Pattern[str]],
         excluded_paths: set[str],
         excluded_path_patterns: dict[str, str],
+        pathname_patterns: list[re.Pattern[str]],
     ) -> list[Path]:
         collection.update(
             paths=paths,
@@ -114,6 +119,7 @@ def test_run_searches_ordinary_files_with_parsed_options(
             exclude_patterns=exclude_patterns,
             excluded_paths=excluded_paths,
             excluded_path_patterns=excluded_path_patterns,
+            pathname_patterns=pathname_patterns,
         )
         return [first, second]
 
@@ -136,6 +142,8 @@ def test_run_searches_ordinary_files_with_parsed_options(
         "--ignore-case",
         "--exclude",
         "renv,venv",
+        "--pathname",
+        "target,docs",
         "-B",
         "1",
         "-A",
@@ -165,6 +173,9 @@ def test_run_searches_ordinary_files_with_parsed_options(
     assert isinstance(exclude_patterns, list)
     assert [pattern.pattern for pattern in exclude_patterns] == ["renv", "venv"]
     assert all(pattern.flags & re.IGNORECASE for pattern in exclude_patterns)
+    pathname_patterns = collection["pathname_patterns"]
+    assert isinstance(pathname_patterns, list)
+    assert [pattern.pattern for pattern in pathname_patterns] == ["target", "docs"]
     filename_pattern = collection["filename_pattern"]
     assert isinstance(filename_pattern, re.Pattern)
     assert filename_pattern.pattern == "report"

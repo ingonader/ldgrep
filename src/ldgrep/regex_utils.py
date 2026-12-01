@@ -134,6 +134,69 @@ def compile_exclude_patterns(
     ]
 
 
+def compile_pathname_patterns(
+    value: str | None,
+    flags: int = 0,
+) -> list[re.Pattern[str]]:
+    """Compile comma-separated pathname inclusion expressions.
+
+    Args:
+        value: Comma-separated relative-directory regular expressions, or
+            ``None`` to include all paths.
+        flags: Flags passed to :func:`re.compile`.
+
+    Returns:
+        Compiled pathname-inclusion patterns. There are no defaults or
+        default-set modifiers.
+
+    Raises:
+        re.error: If any supplied expression is invalid.
+    """
+    if value is None:
+        return []
+    return compile_regex_list(value, flags)
+
+
+def find_directory_match(
+    relative_path: str | PurePosixPath,
+    patterns: list[re.Pattern[str]],
+) -> tuple[PurePosixPath, re.Pattern[str]] | None:
+    """Find the first relative directory prefix matching a pattern.
+
+    Each directory prefix is checked in plain, trailing-slash, and
+    slash-delimited forms. Prefixes and patterns are considered in order.
+
+    Args:
+        relative_path: Relative directory path whose prefixes to check.
+        patterns: Compiled expressions used to match directory paths.
+
+    Returns:
+        A tuple containing the matching prefix and pattern, or ``None``.
+    """
+    path = PurePosixPath(str(relative_path).replace("\\", "/"))
+    parts = [part for part in path.parts if part not in {".", "/", ""}]
+    for end in range(1, len(parts) + 1):
+        prefix = "/".join(parts[:end])
+        candidates = (prefix, prefix + "/", "/" + prefix + "/")
+        for pattern in patterns:
+            if any(pattern.search(candidate) for candidate in candidates):
+                return PurePosixPath(prefix), pattern
+    return None
+
+
+def is_included_directory_path(
+    relative_path: str | PurePosixPath,
+    pathname_patterns: list[re.Pattern[str]],
+) -> bool:
+    """Return whether a relative directory path is included.
+
+    An empty pattern list includes every path.
+    """
+    return not pathname_patterns or find_directory_match(
+        relative_path, pathname_patterns
+    ) is not None
+
+
 def is_excluded_directory_path(
     relative_path: str | PurePosixPath,
     exclude_patterns: list[re.Pattern[str]],
@@ -188,12 +251,4 @@ def find_excluded_directory_match(
         A tuple containing the matching directory prefix and regex pattern, or
         ``None`` if no directory is excluded.
     """
-    path = PurePosixPath(str(relative_path).replace("\\", "/"))
-    parts = [part for part in path.parts if part not in {".", "/", ""}]
-    for end in range(1, len(parts) + 1):
-        prefix = "/".join(parts[:end])
-        candidates = (prefix, prefix + "/", "/" + prefix + "/")
-        for pattern in exclude_patterns:
-            if any(pattern.search(candidate) for candidate in candidates):
-                return PurePosixPath(prefix), pattern
-    return None
+    return find_directory_match(relative_path, exclude_patterns)

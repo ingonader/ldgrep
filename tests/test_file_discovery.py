@@ -45,6 +45,15 @@ def test_compile_exclude_patterns_supports_default_modifiers() -> None:
     assert not is_excluded_directory_path("renv/library/R", removed)
 
 
+def test_compile_pathname_patterns_has_no_defaults_or_modifiers() -> None:
+    from ldgrep.regex_utils import compile_pathname_patterns
+
+    patterns = compile_pathname_patterns("target,docs")
+
+    assert [pattern.pattern for pattern in patterns] == ["target", "docs"]
+    assert compile_pathname_patterns(None) == []
+
+
 def test_get_allowed_extensions_defaults_to_default_formats() -> None:
     allowed_extensions = file_discovery.get_allowed_extensions(None)
 
@@ -214,6 +223,25 @@ def test_collect_files_excludes_explicit_files_in_matching_directories(
         )
         == []
     )
+
+
+def test_collect_files_includes_only_matching_directory_paths(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    included = tmp_path / "target" / "notes.md"
+    excluded = tmp_path / "source" / "notes.md"
+    included.parent.mkdir()
+    excluded.parent.mkdir()
+    included.touch()
+    excluded.touch()
+    monkeypatch.setattr(file_discovery, "progress_enabled", lambda: False)
+
+    found = file_discovery.collect_files(
+        [str(tmp_path)],
+        pathname_patterns=[re.compile(r"(^|/)target(/|$)")],
+    )
+
+    assert found == [included.resolve()]
 
 
 def test_collect_files_recursively_filters_and_sorts(
