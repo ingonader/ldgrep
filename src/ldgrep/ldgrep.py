@@ -225,8 +225,8 @@ def _run() -> int:
         metavar="REGEX",
         help=(
             "Search only files whose name without its extension matches this "
-            + "regular expression. For archives, the archive suffix is "
-            + "removed before testing; archive members are filtered by their "
+            + "regular expression. For archives, it is applied to the archive "
+            + "name (with its archive suffix removed) and separately to each "
             + "member-name stem."
         ),
     )
@@ -239,9 +239,11 @@ def _run() -> int:
         help=(
             "Comma-separated regular expressions matched against relative "
             "directory paths (commas cannot appear inside an expression). "
-            "Only matching directories and their contents are included, "
-            "including archive members. There are no default patterns, "
-            "so by default all relative directory paths are searched."
+            "For archives, patterns are applied separately to the directory "
+            "containing the archive and to directories within each member "
+            "path; the paths are not combined. A matching directory and its "
+            "contents are included. There are no default patterns, so all "
+            "directory paths are included by default."
         ),
     )
 
@@ -253,8 +255,9 @@ def _run() -> int:
         help=(
             "Comma-separated regular expressions matched against relative "
             + "directory paths (commas cannot appear inside an expression). "
-            + "Matching directories and all their contents are excluded, "
-            + "including archive members.\n"
+            + "For archives, patterns are applied separately to the directory "
+            + "containing the archive and to directories within each member "
+            + "path. Matching directories and their contents are excluded.\n"
             + "Defaults: \n'"
             + DEFAULT_EXCLUDE_DIRS_SPEC
             + "'\n"
@@ -287,8 +290,10 @@ def _run() -> int:
         "--include-archives",
         action="store_true",
         help=(
-            "Also search supported archive files found at the given paths. "
-            + "Ordinary files are searched first."
+            "Also inspect supported archive files found at the given paths "
+            + "and search eligible members. Archive pathname filters apply to "
+            + "the container's directory; member pathname filters apply "
+            + "separately inside it. Ordinary files are searched first."
         ),
     )
 
