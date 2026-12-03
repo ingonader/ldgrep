@@ -404,6 +404,7 @@ def is_searchable_archive_member(
     archive_path: Path | None = None,
     excluded_path_patterns: dict[str, str] | None = None,
     pathname_patterns: list[re.Pattern[str]] | None = None,
+    archive_display_path: str | None = None,
 ) -> bool:
     """Check whether an archive member passes its search filters.
 
@@ -424,6 +425,7 @@ def is_searchable_archive_member(
             excluded directories.
         excluded_path_patterns: Optional mapping of excluded paths to the
             pattern that matched them.
+        archive_display_path: Optional logical archive path for nested archives.
 
     Returns:
         `True` when the member should be searched.
@@ -441,7 +443,9 @@ def is_searchable_archive_member(
     if excluded_match is not None and excluded_paths is not None:
         excluded_directory, exclude_pattern = excluded_match
         excluded_path = str(excluded_directory)
-        if archive_path is not None:
+        if archive_display_path is not None:
+            excluded_path = f"{archive_display_path}!/{excluded_path}"
+        elif archive_path is not None:
             relative_archive = Path(
                 os.path.relpath(archive_path.absolute(), Path.cwd())
             )

@@ -1,7 +1,9 @@
 import argparse
+from io import BytesIO
 import logging
 import re
 import warnings
+import zipfile
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -770,6 +772,35 @@ def test_run_searches_matching_archive_members(
     assert maxhits == 2
     captured = capsys.readouterr()
     assert "Found 0 files, and 1 archives containing another 1 files..." in captured.out
+    assert (
+        "Searched 0 files, and 1 archives containing another 1 files." in captured.out
+    )
+
+
+def test_run_searches_members_in_recursively_nested_archives(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+) -> None:
+    inner_archive = BytesIO()
+    with zipfile.ZipFile(inner_archive, "w") as archive:
+        archive.writestr("needle.md", "nested archive text")
+
+    middle_archive = BytesIO()
+    with zipfile.ZipFile(middle_archive, "w") as archive:
+        archive.writestr("inner.zip", inner_archive.getvalue())
+
+    outer_archive = tmp_path / "outer.zip"
+    with zipfile.ZipFile(outer_archive, "w") as archive:
+        archive.writestr("middle.zip", middle_archive.getvalue())
+
+    _prepare_cli(monkeypatch, "nested archive", str(outer_archive), "--include-archives")
+
+    assert ldgrep._run() == 0
+
+    captured = capsys.readouterr()
+    assert "<nested archive> text" in captured.out
+    assert "!/middle.zip!/inner.zip!/needle.md" in captured.out
     assert (
         "Searched 0 files, and 1 archives containing another 1 files." in captured.out
     )

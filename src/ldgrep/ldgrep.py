@@ -4,7 +4,7 @@ import argparse
 import textwrap
 import re
 import sys
-from collections import Counter
+from collections import Counter, deque
 from pathlib import Path
 import tempfile
 
@@ -12,6 +12,7 @@ import logging
 
 from .archive_handling import (
     archive_member_names,
+    archive_suffix,
     collect_archives,
     copy_archive_member,
     is_searchable_archive_member,
@@ -546,24 +547,94 @@ def _run() -> int:
         else []
     )
 
+    # Keep extracted nested archives alive until their searchable members have
+    # been copied and searched.
+    nested_archive_temp = (
+        tempfile.TemporaryDirectory(prefix="ldgrep_nested_") if archives else None
+    )
+    nested_archive_root = (
+        Path(nested_archive_temp.name) if nested_archive_temp is not None else None
+    )
+    nested_archive_count = 0
+
     # Filter archive members with the same extension policy used for normal files.
     archive_members = []
-    for archive_path in archives:
+    archive_queue = deque((path, str(path), path) for path in archives)
+    while archive_queue:
+        archive_path, archive_display_path, link_path = archive_queue.popleft()
+        archive_filter_display_path = (
+            archive_display_path
+            if archive_display_path != str(link_path)
+            else None
+        )
         try:
-            with tool_messages.capture(str(archive_path)):
+            with tool_messages.capture(archive_display_path):
                 archive_type, member_names = archive_member_names(archive_path)
         except Exception as exc:
             tool_messages.add(
                 "warning",
-                f"cannot read archive {archive_path}: {exc}",
-                str(archive_path),
+                f"cannot read archive {archive_display_path}: {exc}",
+                archive_display_path,
             )
             continue
 
         compressed_stream = archive_type == "compressed"
-        archive_members.extend(
-            (archive_path, archive_type, member_name, compressed_stream)
-            for member_name in member_names
+        for member_name in member_names:
+            nested_suffix = archive_suffix(member_name)
+            if nested_suffix is not None:
+                # The member's directory filters apply before expanding its
+                # contents; its full archive suffix determines its filename stem.
+                member_extension = Path(member_name).suffix.lower()
+                member_path_included = is_searchable_archive_member(
+                    member_name,
+                    [re.compile(re.escape(member_extension))],
+                    None,
+                    exclude_patterns=exclude_patterns,
+                    excluded_paths=excluded_paths,
+                    archive_path=link_path,
+                    excluded_path_patterns=excluded_path_patterns,
+                    pathname_patterns=pathname_patterns,
+                    archive_display_path=archive_filter_display_path,
+                )
+                nested_stem = member_name[: -len(nested_suffix)]
+                if (
+                    member_path_included
+                    and (
+                        filename_pattern is None
+                        or filename_pattern.search(Path(nested_stem).name)
+                    )
+                ):
+                    assert nested_archive_root is not None
+                    nested_archive_count += 1
+                    nested_path = (
+                        nested_archive_root
+                        / f"archive{nested_archive_count}{nested_suffix}"
+                    )
+                    try:
+                        with nested_path.open("wb") as destination:
+                            copy_archive_member(
+                                archive_path,
+                                archive_type,
+                                member_name,
+                                destination,
+                            )
+                    except Exception as exc:
+                        nested_path.unlink(missing_ok=True)
+                        nested_display_path = f"{archive_display_path}!/{member_name}"
+                        report_tool_message(
+                            "warning",
+                            f"cannot read {nested_display_path}: {exc}",
+                            nested_display_path,
+                        )
+                    else:
+                        archive_queue.append(
+                            (
+                                nested_path,
+                                f"{archive_display_path}!/{member_name}",
+                                link_path,
+                            )
+                        )
+
             if is_searchable_archive_member(
                 member_name,
                 allowed_extensions,
@@ -571,11 +642,21 @@ def _run() -> int:
                 compressed_stream,
                 exclude_patterns,
                 excluded_paths,
-                archive_path,
+                link_path,
                 excluded_path_patterns,
                 pathname_patterns,
-            )
-        )
+                archive_filter_display_path,
+            ):
+                archive_members.append(
+                    (
+                        archive_path,
+                        archive_type,
+                        member_name,
+                        compressed_stream,
+                        archive_display_path,
+                        link_path,
+                    )
+                )
 
     if excluded_paths:
         if args.list_excluded:
@@ -690,12 +771,23 @@ def _run() -> int:
         if archive_members_to_search:
             with tempfile.TemporaryDirectory(prefix="ldgrep_archive_") as temp_dir:
                 temp_root = Path(temp_dir)
-                for index, (archive_path, archive_type, member_name, _) in enumerate(
-                    archive_members_to_search, start=1
-                ):
+                for index, (
+                    archive_path,
+                    archive_type,
+                    member_name,
+                    _,
+                    archive_display_path,
+                    link_path,
+                ) in enumerate(archive_members_to_search, start=1):
                     member_path = temp_root / f"member{Path(member_name).suffix}"
-                    display_name = f"{archive_path}!/{member_name}"
-                    with tool_messages.capture(display_name):
+                    member_display_path = f"{archive_display_path}!/{member_name}"
+                    display_name = member_name
+                    if archive_display_path != str(link_path):
+                        display_name = (
+                            f"{archive_display_path[len(str(link_path)) + 2:]}!/"
+                            f"{member_name}"
+                        )
+                    with tool_messages.capture(member_display_path):
                         try:
                             with member_path.open("wb") as destination:
                                 copy_archive_member(
@@ -712,23 +804,23 @@ def _run() -> int:
                                 red,
                                 reset,
                                 args.matchlen,
-                                display_name=member_name,
-                                link_path=archive_path,
+                                display_name=display_name,
+                                link_path=link_path,
                                 **search_ocr_options(member_path),
                                 **search_hit_options(),
                             )
                         except Exception as exc:
                             report_tool_message(
                                 "warning",
-                                f"cannot read {display_name}: {exc}",
-                                display_name,
+                                f"cannot read {member_display_path}: {exc}",
+                                member_display_path,
                             )
                     archive_members_searched += 1
 
                     show_search_progress(
                         index,
                         len(archive_members_to_search),
-                        archive_path.name,
+                        link_path.name,
                         bar_width=20,
                         label="Archives ",
                     )
@@ -739,6 +831,8 @@ def _run() -> int:
     if progress_enabled():
         print("\r\033[K", end="", file=sys.stderr)
 
+    if nested_archive_temp is not None:
+        nested_archive_temp.cleanup()
     tool_messages.print_summary()
 
     # Print summary of searched files.
