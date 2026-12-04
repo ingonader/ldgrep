@@ -1,4 +1,5 @@
 import re
+from collections import Counter
 from pathlib import Path
 
 import pytest
@@ -280,6 +281,49 @@ def test_collect_files_accepts_custom_extensions_and_extensionless_files(
     found = file_discovery.collect_files([str(tmp_path)], formats="py,")
 
     assert found == [plain_text.resolve(), script.resolve()]
+
+
+def test_collect_files_excludes_archive_suffixes_matched_by_regex_recursively(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    archives = [
+        tmp_path / "nested" / "documents.zip",
+        tmp_path / "nested" / "documents.tar.gz",
+    ]
+    for archive in archives:
+        archive.parent.mkdir(parents=True, exist_ok=True)
+        archive.touch()
+    monkeypatch.setattr(file_discovery, "progress_enabled", lambda: False)
+    excluded_formats: Counter[str] = Counter()
+
+    found = file_discovery.collect_files(
+        [str(tmp_path)],
+        formats="+.*",
+        excluded_archive_formats=excluded_formats,
+    )
+
+    assert found == []
+    assert excluded_formats == Counter({"zip": 1, "tar.gz": 1})
+
+
+@pytest.mark.parametrize(
+    ("formats", "expected_name"),
+    [("zip", "documents.zip"), ("tar.gz", "documents.tar.gz")],
+)
+def test_collect_files_includes_archives_selected_by_literal_suffix(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    formats: str,
+    expected_name: str,
+) -> None:
+    archives = [tmp_path / "documents.zip", tmp_path / "documents.tar.gz"]
+    for archive in archives:
+        archive.touch()
+    monkeypatch.setattr(file_discovery, "progress_enabled", lambda: False)
+
+    found = file_discovery.collect_files([str(tmp_path)], formats=formats)
+
+    assert found == [(tmp_path / expected_name).resolve()]
 
 
 def test_collect_files_deduplicates_overlapping_inputs_and_sorts_reverse(

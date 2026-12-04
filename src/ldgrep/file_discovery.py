@@ -1,8 +1,10 @@
+from collections import Counter
 import os
 import re
 import sys
 from pathlib import Path
 
+from .archive_handling import ARCHIVE_SUFFIXES, archive_suffix
 from .output import print_error, progress_enabled
 from .regex_utils import (
     find_excluded_directory_match,
@@ -126,6 +128,35 @@ def get_allowed_extensions(
     return allowed_extensions
 
 
+def _literal_archive_suffixes(extension_spec: str | None) -> set[str]:
+    """Return supported archive suffixes selected literally.
+
+    Args:
+        extension_spec: User-supplied comma-separated extension expressions.
+
+    Returns:
+        Normalized archive suffixes that were supplied as exact entries.
+    """
+    if extension_spec is None or extension_spec.startswith("^"):
+        return set()
+
+    extension_spec = _expand_image_extension_aliases(extension_spec)
+    if extension_spec is None:
+        return set()
+    if extension_spec.startswith("+"):
+        extension_spec = extension_spec[1:]
+
+    literal_suffixes: set[str] = set()
+    for extension in extension_spec.split(","):
+        extension = extension.strip().lower()
+        if not extension:
+            continue
+        suffix = extension if extension.startswith(".") else f".{extension}"
+        if suffix in ARCHIVE_SUFFIXES:
+            literal_suffixes.add(suffix)
+    return literal_suffixes
+
+
 def collect_files(
     inputs: list[str],
     formats: str | None = None,
@@ -135,6 +166,7 @@ def collect_files(
     excluded_paths: set[str] | None = None,
     excluded_path_patterns: dict[str, str] | None = None,
     pathname_patterns: list[re.Pattern[str]] | None = None,
+    excluded_archive_formats: Counter[str] | None = None,
 ) -> list[Path]:
     """Find unique files matching extension, name, and directory filters.
 
@@ -160,16 +192,39 @@ def collect_files(
             pattern that matched them.
         pathname_patterns: Optional expressions that only include matching
             relative directory paths. An empty list includes all paths.
+        excluded_archive_formats: Optional counter populated with archive
+            formats excluded from ordinary file candidates.
 
     Returns:
         Resolved matching file paths in the requested order.
     """
 
     allowed_extensions = get_allowed_extensions(formats)
+    literal_archive_suffixes = _literal_archive_suffixes(formats)
     exclude_patterns = exclude_patterns or []
     pathname_patterns = pathname_patterns or []
 
     files = set()
+    counted_archive_paths: set[Path] = set()
+
+    def is_allowed_candidate(candidate: Path) -> bool:
+        suffix = archive_suffix(candidate.name)
+        if suffix is None:
+            return is_allowed_extension(candidate.suffix, allowed_extensions)
+
+        archive_suffix_matches = is_allowed_extension(suffix, allowed_extensions)
+        if suffix in literal_archive_suffixes and archive_suffix_matches:
+            return True
+
+        if (
+            archive_suffix_matches
+            or is_allowed_extension(candidate.suffix, allowed_extensions)
+        ) and excluded_archive_formats is not None:
+            resolved_path = candidate.resolve()
+            if resolved_path not in counted_archive_paths:
+                counted_archive_paths.add(resolved_path)
+                excluded_archive_formats[suffix.removeprefix(".")] += 1
+        return False
 
     for item in inputs:
         path = Path(item).expanduser()
@@ -195,11 +250,11 @@ def collect_files(
                 and is_included_directory_path(
                     relative_path.parent, pathname_patterns
                 )
-                and is_allowed_extension(path.suffix, allowed_extensions)
                 and (
                     filename_pattern is None
                     or filename_pattern.search(path.stem)
                 )
+                and is_allowed_candidate(path)
             ):
                 files.add(path.resolve())
                 file_cnt = len(files)
@@ -255,13 +310,11 @@ def collect_files(
                                 ),
                                 pathname_patterns,
                             )
-                            and is_allowed_extension(
-                                candidate.suffix, allowed_extensions
-                            )
                             and (
                                 filename_pattern is None
                                 or filename_pattern.search(candidate.stem)
                             )
+                            and is_allowed_candidate(candidate)
                         ):
                             files.add(candidate.resolve())
                             file_cnt = len(files)

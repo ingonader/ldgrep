@@ -519,6 +519,7 @@ def _run() -> int:
 
     excluded_paths: set[str] = set()
     excluded_path_patterns: dict[str, str] = {}
+    excluded_archive_formats: Counter[str] = Counter()
 
     # Discover ordinary files and archives separately because their contents
     # require different extraction paths.
@@ -531,6 +532,7 @@ def _run() -> int:
         excluded_paths,
         excluded_path_patterns,
         pathname_patterns,
+        excluded_archive_formats,
     )
     files_unique_extensions = {path.suffix for path in files}
     archives = (
@@ -563,9 +565,7 @@ def _run() -> int:
     while archive_queue:
         archive_path, archive_display_path, link_path = archive_queue.popleft()
         archive_filter_display_path = (
-            archive_display_path
-            if archive_display_path != str(link_path)
-            else None
+            archive_display_path if archive_display_path != str(link_path) else None
         )
         try:
             with tool_messages.capture(archive_display_path):
@@ -597,12 +597,9 @@ def _run() -> int:
                     archive_display_path=archive_filter_display_path,
                 )
                 nested_stem = member_name[: -len(nested_suffix)]
-                if (
-                    member_path_included
-                    and (
-                        filename_pattern is None
-                        or filename_pattern.search(Path(nested_stem).name)
-                    )
+                if member_path_included and (
+                    filename_pattern is None
+                    or filename_pattern.search(Path(nested_stem).name)
                 ):
                     assert nested_archive_root is not None
                     nested_archive_count += 1
@@ -669,6 +666,13 @@ def _run() -> int:
                 for pattern in sorted(counts)
             )
             print(f"Excluded matching patterns: {summary}")
+
+    if excluded_archive_formats:
+        summary = ", ".join(
+            f"{archive_format} ({count})"
+            for archive_format, count in sorted(excluded_archive_formats.items())
+        )
+        print(f"Excluded archive formats (from non-archive candidates): {summary}")
 
     if not files and not archives:
         print_error("No supported files found.")

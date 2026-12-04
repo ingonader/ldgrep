@@ -1,4 +1,5 @@
 import argparse
+from collections import Counter
 from io import BytesIO
 import logging
 import re
@@ -112,6 +113,7 @@ def test_run_searches_ordinary_files_with_parsed_options(
         excluded_paths: set[str],
         excluded_path_patterns: dict[str, str],
         pathname_patterns: list[re.Pattern[str]],
+        excluded_archive_formats: Counter[str],
     ) -> list[Path]:
         collection.update(
             paths=paths,
@@ -122,6 +124,7 @@ def test_run_searches_ordinary_files_with_parsed_options(
             excluded_paths=excluded_paths,
             excluded_path_patterns=excluded_path_patterns,
             pathname_patterns=pathname_patterns,
+            excluded_archive_formats=excluded_archive_formats,
         )
         return [first, second]
 
@@ -717,12 +720,34 @@ def test_run_summarizes_excluded_paths_by_pattern_count(
     assert str(tmp_path) not in captured.out
 
 
+def test_run_reports_archive_formats_excluded_from_ordinary_files(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "one.zip").touch()
+    (tmp_path / "two.tar.gz").touch()
+    (tmp_path / ".git").mkdir()
+    (tmp_path / ".git" / "hidden.md").touch()
+    _prepare_cli(monkeypatch, "needle", str(tmp_path), "-e", "+.*")
+
+    assert ldgrep._run() == 1
+
+    captured = capsys.readouterr()
+    assert "Excluded matching patterns: /.git/ (1)" in captured.out
+    assert "Excluded archive formats: tar.gz (1), zip (1)" in captured.out
+    assert captured.out.index("Excluded matching patterns:") < captured.out.index(
+        "Excluded archive formats:"
+    )
+
+
 def test_run_searches_matching_archive_members(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
     tmp_path: Path,
 ) -> None:
     archive = tmp_path / "documents.zip"
+    archive.touch()
     member = "folder/needle.md"
     search_calls: list[tuple[Path, str | None, Path | None, int]] = []
 
@@ -752,12 +777,18 @@ def test_run_searches_matching_archive_members(
         return 1
 
     _prepare_cli(
-        monkeypatch, "needle", str(archive), "--include-archives", "--maxhits", "2"
+        monkeypatch,
+        "needle",
+        str(archive),
+        "--include-archives",
+        "--maxhits",
+        "2",
+        "-e",
+        "+.*",
     )
-    monkeypatch.setattr(ldgrep, "collect_files", lambda *args: [])
     monkeypatch.setattr(ldgrep, "collect_archives", lambda *args: [archive])
     monkeypatch.setattr(
-        ldgrep, "archive_member_names", lambda path: ("zip", [member, "ignored.bin"])
+        ldgrep, "archive_member_names", lambda path: ("zip", [member])
     )
     monkeypatch.setattr(ldgrep, "copy_archive_member", copy_member)
     monkeypatch.setattr(ldgrep, "search_file", search_file)
@@ -775,6 +806,7 @@ def test_run_searches_matching_archive_members(
     assert (
         "Searched 0 files, and 1 archives containing another 1 files." in captured.out
     )
+    assert "Excluded archive formats: zip (1)" in captured.out
 
 
 def test_run_searches_members_in_recursively_nested_archives(
