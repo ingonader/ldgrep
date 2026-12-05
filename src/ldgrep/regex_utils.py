@@ -26,6 +26,22 @@ DEFAULT_EXCLUDE_DIRS = (
 DEFAULT_EXCLUDE_DIRS_SPEC = ",".join(DEFAULT_EXCLUDE_DIRS)
 
 
+def compile_pattern(pattern: str, flags: int) -> re.Pattern[str]:
+    """Compile a regular expression.
+
+    Args:
+        pattern: Regular expression source.
+        flags: Flags passed to :func:`re.compile`.
+
+    Returns:
+        The compiled regular expression.
+
+    Raises:
+        re.error: If the expression is invalid.
+    """
+    return re.compile(pattern, flags)
+
+
 def compile_regex_list(
     value: str,
     flags: int = 0,
@@ -56,7 +72,7 @@ def compile_regex_list(
             if empty_pattern is None:
                 continue
             expression = empty_pattern
-        patterns.append(re.compile(expression, flags))
+        patterns.append(compile_pattern(expression, flags))
     return patterns
 
 

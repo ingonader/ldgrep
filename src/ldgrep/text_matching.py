@@ -6,6 +6,7 @@ from pathlib import Path
 
 from .file_discovery import SUPPORTED_IMAGE_EXTENSIONS
 from .output import print_file, progress_enabled, report_tool_message
+from .regex_utils import compile_pattern
 from .text_extraction import extract_text, track_ocr_activity
 
 logger = logging.getLogger("ldgrep")
@@ -60,7 +61,7 @@ def compile_search_pattern(pattern: str, ignore_case: bool = False) -> re.Patter
     if _contains_newline(pattern):
         flags |= re.MULTILINE
 
-    return re.compile(pattern, flags)
+    return compile_pattern(pattern, flags)
 
 
 def merge_ranges(
