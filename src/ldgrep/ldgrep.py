@@ -3,6 +3,7 @@
 import argparse
 import textwrap
 import re
+import regex
 import sys
 from collections import Counter, deque
 from pathlib import Path
@@ -27,6 +28,7 @@ from .file_discovery import (
 )
 from .regex_utils import (
     DEFAULT_EXCLUDE_DIRS_SPEC,
+    compile_pattern,
     compile_exclude_patterns,
     compile_pathname_patterns,
 )
@@ -288,6 +290,18 @@ def _run() -> int:
     )
 
     parser.add_argument(
+        "--fuzzy",
+        type=int,
+        default=0,
+        metavar="N",
+        help=(
+            "Allow up to N total insertions, deletions, or substitutions in the "
+            "content pattern only. Fuzzy matches may cross lines, with newline "
+            "characters counting as insertions. Default: 0."
+        ),
+    )
+
+    parser.add_argument(
         "-a",
         "--include-archives",
         action="store_true",
@@ -482,16 +496,23 @@ def _run() -> int:
     if args.ocr_min_text < 0:
         parser.error("OCR minimum text threshold must be non-negative")
 
+    if args.fuzzy < 0:
+        parser.error("Fuzzy error limit must be non-negative")
+
     # Compile all expressions up front so invalid patterns fail before searching.
     try:
-        pattern = compile_search_pattern(args.pattern, args.ignore_case)
-    except re.error as exc:
+        pattern = compile_search_pattern(
+            args.pattern,
+            args.ignore_case,
+            fuzzy=args.fuzzy,
+        )
+    except (re.error, regex.error) as exc:
         parser.error(f"Invalid regular expression: {exc}")
 
     filename_pattern = None
     if args.filename is not None:
         try:
-            filename_pattern = re.compile(
+            filename_pattern = compile_pattern(
                 args.filename, re.IGNORECASE if args.ignore_case else 0
             )
         except re.error as exc:
@@ -601,7 +622,7 @@ def _run() -> int:
                 member_extension = Path(member_name).suffix.lower()
                 member_path_included = is_searchable_archive_member(
                     member_name,
-                    [re.compile(re.escape(member_extension))],
+                    [compile_pattern(re.escape(member_extension), 0)],
                     None,
                     exclude_patterns=exclude_patterns,
                     excluded_paths=excluded_paths,

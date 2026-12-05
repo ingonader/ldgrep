@@ -1,5 +1,8 @@
 import re
 from pathlib import PurePosixPath
+from typing import overload
+
+import regex
 
 DEFAULT_EXCLUDE_DIRS = (
     r"/\.git/",
@@ -24,6 +27,45 @@ DEFAULT_EXCLUDE_DIRS = (
     r"/\.gradle/",
 )
 DEFAULT_EXCLUDE_DIRS_SPEC = ",".join(DEFAULT_EXCLUDE_DIRS)
+
+
+@overload
+def compile_pattern(pattern: str, flags: int) -> re.Pattern[str]: ...
+
+
+@overload
+def compile_pattern(
+    pattern: str, flags: int, *, fuzzy: int
+) -> re.Pattern[str] | regex.Pattern[str]: ...
+
+
+def compile_pattern(
+    pattern: str, flags: int, *, fuzzy: int = 0
+) -> re.Pattern[str] | regex.Pattern[str]:
+    """Compile a regular expression, optionally allowing fuzzy edits.
+
+    Args:
+        pattern: Regular expression source.
+        flags: Flags passed unchanged to the selected regex compiler.
+        fuzzy: Maximum insertions, deletions, and substitutions allowed.
+
+    Returns:
+        A compiled standard-library or fuzzy regular expression.
+
+    Raises:
+        re.error: If a standard regular expression is invalid.
+        regex.error: If a fuzzy regular expression is invalid.
+    """
+    if fuzzy < 0:
+        raise ValueError("fuzzy must be non-negative")
+    if fuzzy == 0:
+        return re.compile(pattern, flags)
+
+    fuzzy_pattern = f"(?:{pattern}){{e<={fuzzy}}}"
+    return regex.compile(
+        fuzzy_pattern,
+        flags | regex.BESTMATCH | regex.VERSION0,
+    )
 
 
 def compile_regex_list(
@@ -56,7 +98,7 @@ def compile_regex_list(
             if empty_pattern is None:
                 continue
             expression = empty_pattern
-        patterns.append(re.compile(expression, flags))
+        patterns.append(compile_pattern(expression, flags))
     return patterns
 
 

@@ -78,6 +78,14 @@ def _prepare_cli(monkeypatch: pytest.MonkeyPatch, *args: str) -> None:
             ["needle", "input", "--ocr-min-text", "-1"],
             "OCR minimum text threshold must be non-negative",
         ),
+        (
+            ["needle", "input", "--fuzzy", "-1"],
+            "Fuzzy error limit must be non-negative",
+        ),
+        (
+            ["needle", "input", "--fuzzy", "invalid"],
+            "invalid int value",
+        ),
     ],
 )
 def test_run_rejects_invalid_arguments(
@@ -193,6 +201,58 @@ def test_run_searches_ordinary_files_with_parsed_options(
     captured = capsys.readouterr()
     assert "Searching 2 files... (not searching archives)" in captured.out
     assert "Searched 2 files (archives excluded by user)." in captured.out
+
+
+def test_run_uses_fuzzy_matching_for_content_pattern(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "sample.md"
+    path.write_text("cut\n", encoding="utf-8")
+    _prepare_cli(monkeypatch, "cat", str(path), "--fuzzy", "1")
+
+    assert ldgrep._run() == 0
+
+    assert "<cut>" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("fuzzy_args", [[], ["--fuzzy", "0"]])
+def test_run_without_fuzzy_preserves_exact_matching(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+    fuzzy_args: list[str],
+) -> None:
+    path = tmp_path / "sample.md"
+    path.write_text("cut\n", encoding="utf-8")
+    _prepare_cli(monkeypatch, "cat", str(path), *fuzzy_args)
+
+    assert ldgrep._run() == 1
+
+    assert "<cut>" not in capsys.readouterr().out
+
+
+def test_run_does_not_apply_fuzzy_matching_to_filename_filter(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "needle.md"
+    path.write_text("neadle\n", encoding="utf-8")
+    _prepare_cli(
+        monkeypatch,
+        "neadle",
+        str(path),
+        "--fuzzy",
+        "1",
+        "--filename",
+        "neadle",
+    )
+
+    assert ldgrep._run() == 1
+
+    assert "No supported files found." in capsys.readouterr().err
 
 
 def test_run_limits_hits_per_document_with_context(

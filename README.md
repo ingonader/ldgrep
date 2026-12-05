@@ -18,7 +18,17 @@ Matches are highlighted, and the tool can display context lines before/after mat
 Use `--maxdocs N` to limit how many documents are searched, and `--maxhits N`
 to limit matches per document. Context lines do not count toward the hit limit.
 
-Searches operate on extracted lines, and the search can span multiple lines when the search expression contains one or more `\n` sequences. In multiline mode, `^` and `$` match the beginning and end of any line; `.` does not match line breaks in either mode. 
+Searches operate on extracted lines. Without fuzzy matching, the search can
+span multiple lines when the expression contains one or more `\n` sequences.
+In that multiline mode, `^` and `$` match the beginning and end of any line,
+and `.` does not match line breaks.
+
+Use `--fuzzy N` to allow up to `N` total insertions, deletions, or substitutions
+in the content pattern. Fuzzy matching supports regular expressions, including
+alternatives and character classes. It can span line boundaries even when the
+pattern contains no `\n`; a newline in the extracted text counts as an
+insertion error. Omitting `--fuzzy` or setting it to `0` keeps exact
+standard-library regex matching.
 
 File names can also be filtered with a regular expression, and paths can be excluded as well (with sensible defaults for searching developer file trees).
 
@@ -72,6 +82,18 @@ Search a particular file, ignoring case and showing two lines of context on each
 
 ```bash
 uvx ldgrep -i -C 2 'chapter\s+[0-9]+' ./books/novel.txt
+```
+
+Allow one edit to match spelling variants such as “color” and “colour”:
+
+```bash
+uvx ldgrep --fuzzy 1 'color' ./documents
+```
+
+Allow a newline as an edit so a match can span adjacent lines:
+
+```bash
+uvx ldgrep --fuzzy 1 'end of line' ./documents
 ```
 
 Search source files by extension (the extension selector also accepts regexes)
@@ -142,7 +164,7 @@ Run `ldgrep --help` (or `uvx ldgrep --help`) to see the options in the terminal.
 
 | Option | Short | Description |
 | --- | --- | --- |
-| `PATTERN` |  | **Required.** Python regular expression searched in the extracted text. Expressions containing `\n` can match across lines; otherwise each line is searched independently. |
+| `PATTERN` |  | **Required.** Python regular expression searched in the extracted text. Expressions containing `\n` can match across lines; otherwise each line is searched independently. With `--fuzzy N`, up to `N` edit errors are allowed and matches may span lines, where a newline counts as an insertion. |
 | `PATH ...` |  | Optional. One or more files or directories. Directories are searched recursively. Defaults to the current directory (`.`). |
 | `--ext REGEXES` | `-e REGEXES` | Comma-separated regular expressions full-matched against file suffixes, with or without the leading dot. For example, `txt,md` selects `.txt` and `.md`, `py|js` selects `.py` and `.js`, and `docx?` selects `.doc` and `.docx`. Use `allimg`, `images`, or `allimages` to select all supported image types; image extensions are not included by default. By default the searched extensions are `txt,md,pdf,docx,odt,odp,pptx`. Specifying this option replaces the defaults; prefix it with `+` (for example, `+py,R,sh`) to add patterns while keeping the defaults, or `^` (for example, `^pdf,docx`) to remove matching extensions from the defaults. An empty entry selects files without an extension; `,` searches only extensionless files, while `py,` searches `.py` and extensionless files. Archive files are not treated as ordinary files when selected only by a regex; literal archive extensions such as `zip,tar.gz` can select them as ordinary files. Excluded formats are reported in a separate `Excluded archive formats (from non-archive candidates): zip (N), ...` summary. |
 | `--filename REGEX` | `-f REGEX` | Search only files whose name without its extension matches this regular expression. For archives, it is applied separately to the archive name (with its archive suffix removed) and to each member-name stem. |
@@ -150,6 +172,7 @@ Run `ldgrep --help` (or `uvx ldgrep --help`) to see the options in the terminal.
 | `--exclude REGEXES` | `-x REGEXES` | Comma-separated regular expressions matched against relative directory paths (commas cannot appear inside an expression). For archives, patterns are applied separately to the directory containing the archive and to directories within each member path. Matching directories and their contents are excluded. By default, `/.git/`, `/.svn/`, `/.hg/`, `/__pycache__/`, `/.pytest_cache/`, `/.mypy_cache/`, `/.ruff_cache/`, `/.tox/`, `/.nox/`, `/node_modules/`, `/.venv/`, `/venv/`, `/virtualenv/`, `/renv/library/`, `/renv/sandbox/`, `/.next/`, `/.nuxt/`, `/.terraform/`, `/target/`, and `/.gradle/` are excluded. Specifying patterns replaces the defaults; prefix with `+` to add patterns to them, or `^` to remove matching defaults (for example, `-x '^renv,venv'` will remove both `renv` defaults `/renv/library`/ and `/renv/sandbox/`and both `venv` defaults `/venv/` and `/.venv/`). Exclusions are summarized by matching pattern by default. |
 | `--list-excluded` |  | List each excluded directory path instead of showing the pattern summary. |
 | `--ignore-case` | `-i` | Ignore case in the content pattern, file-name pattern, and directory-exclusion patterns. |
+| `--fuzzy N` |  | Allow up to `N` total insertions, deletions, or substitutions (applies ot content pattern only). Fuzzy matching supports regular expressions and may cross line boundaries; newline characters count as insertions. Default: `0` (exact matching). |
 | `--include-archives` | `-a` | Also inspect supported archive files found at the given paths and search eligible members. Archive pathname filters apply to the container's directory; member pathname filters apply separately inside it (so the pathname filter is applied twice for archives, for the container and the content). Ordinary files are searched first. |
 | `--ocr` |  | Use Tesseract to extract text from inline local images in Markdown, and embedded images in Office and OpenDocument files and PDFs. Standalone images selected with `-e` are OCRed automatically. For PDFs, OCR a whole page when its extracted text is below the configured threshold; otherwise OCR its embedded images. |
 | `--ocr-min-text CHARS` |  | With `--ocr`, OCR each PDF page as a whole when its extracted text contains fewer than this many characters. Default: `100`; must be non-negative. |

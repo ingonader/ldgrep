@@ -7,6 +7,7 @@ from pathlib import Path
 from .archive_handling import ARCHIVE_SUFFIXES, archive_suffix
 from .output import print_error, progress_enabled
 from .regex_utils import (
+    compile_pattern,
     find_excluded_directory_match,
     is_included_directory_path,
     parse_regex_spec,
@@ -120,7 +121,7 @@ def get_allowed_extensions(
             extension, extension_patterns
         ):
             allowed_extensions.append(
-                re.compile(re.escape(extension), re.IGNORECASE)
+                compile_pattern(re.escape(extension), re.IGNORECASE)
             )
     if modifier != "^":
         allowed_extensions.extend(extension_patterns)

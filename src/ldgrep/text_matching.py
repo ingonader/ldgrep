@@ -4,8 +4,11 @@ import sys
 from bisect import bisect_right
 from pathlib import Path
 
+import regex
+
 from .file_discovery import SUPPORTED_IMAGE_EXTENSIONS
 from .output import print_file, progress_enabled, report_tool_message
+from .regex_utils import compile_pattern
 from .text_extraction import extract_text, track_ocr_activity
 
 logger = logging.getLogger("ldgrep")
@@ -44,23 +47,28 @@ def _contains_newline(pattern: str) -> bool:
     return False
 
 
-def compile_search_pattern(pattern: str, ignore_case: bool = False) -> re.Pattern:
-    """Compile a regex with multiline support when the pattern spans lines.
+def compile_search_pattern(
+    pattern: str,
+    ignore_case: bool = False,
+    fuzzy: int = 0,
+) -> re.Pattern[str] | regex.Pattern[str]:
+    """Compile a regex with multiline support and optional fuzzy matching.
 
     Args:
         pattern: Regular expression source to compile.
         ignore_case: Whether to match case-insensitively.
+        fuzzy: Maximum insertions, deletions, and substitutions allowed.
 
     Returns:
-        The compiled pattern, with `re.MULTILINE` enabled for newline-containing
-        expressions.
+        The compiled pattern. Fuzzy patterns use the ``regex`` module and
+        newline-containing expressions enable ``re.MULTILINE``.
     """
     flags = re.IGNORECASE if ignore_case else 0
 
     if _contains_newline(pattern):
         flags |= re.MULTILINE
 
-    return re.compile(pattern, flags)
+    return compile_pattern(pattern, flags, fuzzy=fuzzy)
 
 
 def merge_ranges(
@@ -90,7 +98,7 @@ def merge_ranges(
 
 def truncate_match_line(
     line: str,
-    pattern: re.Pattern,
+    pattern: re.Pattern[str] | regex.Pattern[str],
     matchlen: int,
     red: str,
     reset: str,
@@ -201,7 +209,7 @@ def truncate_context_line(line: str, matchlen: int) -> str:
 
 def search_file(
     path: Path,
-    pattern: re.Pattern,
+    pattern: re.Pattern[str] | regex.Pattern[str],
     before: int,
     after: int,
     red: str = "",
@@ -295,7 +303,9 @@ def search_file(
     # Keep each regex hit separate so the limit counts matches, not lines.
     hit_spans: list[list[tuple[int, int, int]]] = []
 
-    if _contains_newline(pattern.pattern) and lines:
+    if (
+        isinstance(pattern, regex.Pattern) or _contains_newline(pattern.pattern)
+    ) and lines:
         text = "\n".join(lines)
         line_starts = []
         offset = 0
