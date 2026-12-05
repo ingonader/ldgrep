@@ -1,0 +1,1 @@
+**ldgrep** is a Python command-line tool that searches text and documents using regular expressions. It supports common document formats (PDF, Word, PowerPoint, etc.), optional archive searching, and OCR for images. It offers filters, context lines, sorting, and configurable output.
