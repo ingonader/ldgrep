@@ -15,6 +15,7 @@ from .archive_handling import (
     archive_suffix,
     collect_archives,
     copy_archive_member,
+    decompress_zstd_archive,
     is_searchable_archive_member,
 )
 from .file_discovery import (
@@ -558,6 +559,7 @@ def _run() -> int:
         Path(nested_archive_temp.name) if nested_archive_temp is not None else None
     )
     nested_archive_count = 0
+    decompressed_archive_count = 0
 
     # Filter archive members with the same extension policy used for normal files.
     archive_members = []
@@ -567,10 +569,22 @@ def _run() -> int:
         archive_filter_display_path = (
             archive_display_path if archive_display_path != str(link_path) else None
         )
+        archive_read_path = archive_path
         try:
             with tool_messages.capture(archive_display_path):
-                archive_type, member_names = archive_member_names(archive_path)
+                if archive_suffix(archive_path.name) == ".tar.zst":
+                    assert nested_archive_root is not None
+                    decompressed_archive_count += 1
+                    archive_read_path = (
+                        nested_archive_root
+                        / f"zstd_archive{decompressed_archive_count}.tar"
+                    )
+                    with archive_read_path.open("wb") as destination:
+                        decompress_zstd_archive(archive_path, destination)
+                archive_type, member_names = archive_member_names(archive_read_path)
         except Exception as exc:
+            if archive_read_path != archive_path:
+                archive_read_path.unlink(missing_ok=True)
             tool_messages.add(
                 "warning",
                 f"cannot read archive {archive_display_path}: {exc}",
@@ -610,7 +624,7 @@ def _run() -> int:
                     try:
                         with nested_path.open("wb") as destination:
                             copy_archive_member(
-                                archive_path,
+                                archive_read_path,
                                 archive_type,
                                 member_name,
                                 destination,
@@ -646,7 +660,7 @@ def _run() -> int:
             ):
                 archive_members.append(
                     (
-                        archive_path,
+                        archive_read_path,
                         archive_type,
                         member_name,
                         compressed_stream,

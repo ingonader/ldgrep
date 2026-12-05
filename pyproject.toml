@@ -10,6 +10,7 @@ license = { text = "MPL-2.0" }
 requires-python = ">=3.12"
 dependencies = [
     "argparse>=1.4.0",
+    "backports-zstd>=1.0; python_full_version < '3.14'",
     "ipykernel>=7.4.0",
     "odfpy>=1.4.1",
     "openpyxl>=3.1.5",

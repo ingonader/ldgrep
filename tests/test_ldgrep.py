@@ -4,6 +4,7 @@ from io import BytesIO
 import logging
 import re
 import warnings
+import tarfile
 import zipfile
 from pathlib import Path
 from types import SimpleNamespace
@@ -735,9 +736,12 @@ def test_run_reports_archive_formats_excluded_from_ordinary_files(
 
     captured = capsys.readouterr()
     assert "Excluded matching patterns: /.git/ (1)" in captured.out
-    assert "Excluded archive formats: tar.gz (1), zip (1)" in captured.out
+    assert (
+        "Excluded archive formats (from non-archive candidates): "
+        "tar.gz (1), zip (1)" in captured.out
+    )
     assert captured.out.index("Excluded matching patterns:") < captured.out.index(
-        "Excluded archive formats:"
+        "Excluded archive formats (from non-archive candidates):"
     )
 
 
@@ -806,7 +810,89 @@ def test_run_searches_matching_archive_members(
     assert (
         "Searched 0 files, and 1 archives containing another 1 files." in captured.out
     )
-    assert "Excluded archive formats: zip (1)" in captured.out
+    assert (
+        "Excluded archive formats (from non-archive candidates): zip (1)"
+        in captured.out
+    )
+
+
+def test_run_searches_zstandard_tar_archive(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    archive = Path(__file__).resolve().parents[1] / "data" / "Archive.tar.zst"
+    search_calls: list[tuple[str | None, Path | None]] = []
+
+    def search_file(
+        path: Path,
+        pattern: re.Pattern[str],
+        before: int,
+        after: int,
+        red: str,
+        reset: str,
+        matchlen: int | None,
+        *,
+        display_name: str | None = None,
+        link_path: Path | None = None,
+        maxhits: int,
+    ) -> int:
+        assert path.read_bytes()
+        search_calls.append((display_name, link_path))
+        return 1
+
+    _prepare_cli(
+        monkeypatch, "needle", str(archive), "-a", "-e", "md", "--maxhits", "2"
+    )
+    monkeypatch.setattr(ldgrep, "search_file", search_file)
+
+    assert ldgrep._run() == 0
+
+    assert any(display_name == "moby-dick.md" for display_name, _ in search_calls)
+    assert all(link_path == archive.resolve() for _, link_path in search_calls)
+    assert (
+        "Searched 0 files, and 1 archives containing another"
+        in capsys.readouterr().out
+    )
+
+
+def test_run_searches_nested_zstandard_tar_archive(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    zstd_archive = Path(__file__).resolve().parents[1] / "data" / "Archive.tar.zst"
+    zstd_data = zstd_archive.read_bytes()
+    outer_archive = tmp_path / "outer.tar"
+    with tarfile.open(outer_archive, "w") as archive:
+        nested_info = tarfile.TarInfo("inner.tar.zst")
+        nested_info.size = len(zstd_data)
+        archive.addfile(nested_info, BytesIO(zstd_data))
+
+    searched_documents: list[str | None] = []
+
+    def search_file(
+        path: Path,
+        pattern: re.Pattern[str],
+        before: int,
+        after: int,
+        red: str,
+        reset: str,
+        matchlen: int | None,
+        *,
+        display_name: str | None = None,
+        link_path: Path | None = None,
+        maxhits: int,
+    ) -> int:
+        assert path.read_bytes()
+        searched_documents.append(display_name)
+        return 1
+
+    _prepare_cli(
+        monkeypatch, "needle", str(outer_archive), "-a", "-e", "md", "--maxhits", "2"
+    )
+    monkeypatch.setattr(ldgrep, "search_file", search_file)
+
+    assert ldgrep._run() == 0
+    assert "inner.tar.zst!/moby-dick.md" in searched_documents
 
 
 def test_run_searches_members_in_recursively_nested_archives(

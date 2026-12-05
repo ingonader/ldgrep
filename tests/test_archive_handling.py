@@ -25,11 +25,11 @@ def sample(name: str) -> Path:
         ("Archive.tar.bz2", ".tar.bz2"),
         ("Archive.tar.gz", ".tar.gz"),
         ("Archive.tar.xz", ".tar.xz"),
+        ("Archive.tar.zst", ".tar.zst"),
         ("Archive.zip", ".zip"),
         ("Archive.tar.lz", None),
         ("Archive.tar.lzma", None),
         ("Archive.tar.Z", None),
-        ("Archive.tar.zst", None),
         ("moby-dick.md", None),
     ],
 )
@@ -107,6 +107,7 @@ def test_collect_archives_finds_supported_archives_and_filters_stems(
         "Archive.tar.bz2",
         "Archive.tar.gz",
         "Archive.tar.xz",
+        "Archive.tar.zst",
         "Archive.zip",
     }
     assert all(path.is_absolute() for path in archives)
@@ -170,6 +171,7 @@ def test_collect_archives_excludes_matching_directories_and_prunes_them(
         ("Archive.tar.gz", "tar"),
         ("Archive.tar.bz2", "tar"),
         ("Archive.tar.xz", "tar"),
+        ("Archive.tar.zst", "tar"),
         ("Archive.7z", "7z"),
     ],
 )
@@ -192,6 +194,7 @@ def test_archive_member_names_returns_empty_for_unsupported_file() -> None:
     [
         ("Archive.zip", "zip"),
         ("Archive.tar.gz", "tar"),
+        ("Archive.tar.zst", "tar"),
         ("Archive.7z", "7z"),
     ],
 )

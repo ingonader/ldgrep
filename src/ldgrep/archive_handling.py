@@ -8,6 +8,7 @@ import sys
 import tarfile
 import tempfile
 import zipfile
+from contextlib import contextmanager
 from pathlib import Path, PurePosixPath
 from typing import BinaryIO, Iterator
 
@@ -18,6 +19,7 @@ from .regex_utils import (
 )
 
 ARCHIVE_SUFFIXES = (
+    ".tar.zst",
     ".tar.gz",
     ".tar.bz2",
     ".tar.xz",
@@ -111,6 +113,44 @@ def archive_suffix(filename: str) -> str | None:
         (suffix for suffix in ARCHIVE_SUFFIXES if filename.endswith(suffix)),
         None,
     )
+
+
+def decompress_zstd_archive(archive_path: Path, destination: BinaryIO) -> None:
+    """Stream a Zstandard-compressed TAR archive into a binary destination.
+
+    Args:
+        archive_path: Path to the `.tar.zst` archive.
+        destination: Writable destination for the decompressed TAR stream.
+    """
+    if sys.version_info >= (3, 14):
+        from compression import zstd
+    else:
+        from backports import zstd
+
+    with zstd.open(archive_path, "rb") as decompressed:
+        shutil.copyfileobj(decompressed, destination)
+
+
+@contextmanager
+def _open_tar_archive(path: Path) -> Iterator[tarfile.TarFile]:
+    """Open a TAR archive, decompressing Zstandard input when necessary.
+
+    Args:
+        path: Path to a supported TAR archive.
+
+    Yields:
+        An open TAR archive whose backing resources are closed on exit.
+    """
+    if archive_suffix(path.name) != ".tar.zst":
+        with tarfile.open(path, "r:*") as archive:
+            yield archive
+        return
+
+    with tempfile.TemporaryFile() as decompressed:
+        decompress_zstd_archive(path, decompressed)
+        decompressed.seek(0)
+        with tarfile.open(fileobj=decompressed, mode="r:") as archive:
+            yield archive
 
 
 def _iter_archive_candidates(
@@ -298,6 +338,7 @@ def archive_member_names(path: Path) -> tuple[str, list[str]]:
 
     if suffix in {
         ".tar",
+        ".tar.zst",
         ".tar.gz",
         ".tar.bz2",
         ".tar.xz",
@@ -305,7 +346,7 @@ def archive_member_names(path: Path) -> tuple[str, list[str]]:
         ".tbz2",
         ".txz",
     }:
-        with tarfile.open(path, "r:*") as archive:
+        with _open_tar_archive(path) as archive:
             return "tar", [
                 member.name for member in archive.getmembers() if member.isfile()
             ]
@@ -356,7 +397,7 @@ def copy_archive_member(
         return
 
     if archive_type == "tar":
-        with tarfile.open(archive_path, "r:*") as archive:
+        with _open_tar_archive(archive_path) as archive:
             source = archive.extractfile(member_name)
             if source is None:
                 raise RuntimeError(f"Cannot read archive member {member_name}")
