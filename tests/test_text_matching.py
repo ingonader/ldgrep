@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from ldgrep import output, text_matching
+from ldgrep import output, regex_utils, text_matching
 
 
 def _set_output_terminal_width(
@@ -32,6 +32,63 @@ def test_compile_search_pattern_selects_multiline_mode(
     pattern = text_matching.compile_search_pattern(expression)
 
     assert bool(pattern.flags & re.MULTILINE) is multiline
+
+
+@pytest.mark.parametrize(
+    ("text", "fuzzy_counts"),
+    [
+        ("cart", (0, 1, 0)),
+        ("ct", (0, 0, 1)),
+        ("cut", (1, 0, 0)),
+    ],
+)
+def test_compile_search_pattern_supports_fuzzy_edit_operations(
+    text: str,
+    fuzzy_counts: tuple[int, int, int],
+) -> None:
+    pattern = text_matching.compile_search_pattern("cat", fuzzy=1)
+
+    match = pattern.fullmatch(text)
+    assert match is not None
+    assert match.fuzzy_counts == fuzzy_counts
+
+
+def test_compile_search_pattern_fuzzy_supports_alternatives_and_classes() -> None:
+    alternative = text_matching.compile_search_pattern("cat|dog", fuzzy=1)
+    character_class = text_matching.compile_search_pattern("c[ae]t", fuzzy=1)
+
+    assert alternative.fullmatch("dag") is not None
+    assert character_class.fullmatch("cot") is not None
+
+
+def test_compile_search_pattern_fuzzy_preserves_flags_and_explicit_newlines() -> None:
+    pattern = text_matching.compile_search_pattern(
+        r"first\nsecond",
+        ignore_case=True,
+        fuzzy=1,
+    )
+
+    assert pattern.fullmatch("FIRST\nsecond") is not None
+    assert pattern.flags & re.IGNORECASE
+    assert pattern.flags & re.MULTILINE
+
+
+def test_compile_search_pattern_counts_inserted_newline_as_fuzzy_error() -> None:
+    pattern = text_matching.compile_search_pattern("needle", fuzzy=1)
+
+    match = pattern.fullmatch("need\nle")
+    assert match is not None
+    assert match.fuzzy_counts == (0, 1, 0)
+
+
+def test_compile_pattern_uses_standard_regex_when_fuzzy_is_zero() -> None:
+    default_pattern = regex_utils.compile_pattern("cat", 0)
+    zero_pattern = regex_utils.compile_pattern("cat", 0, fuzzy=0)
+
+    assert isinstance(default_pattern, re.Pattern)
+    assert isinstance(zero_pattern, re.Pattern)
+    assert default_pattern.fullmatch("cut") is None
+    assert zero_pattern.fullmatch("cut") is None
 
 
 @pytest.mark.parametrize(
@@ -251,6 +308,33 @@ def test_search_file_matches_multiple_lines_and_highlights_each_line(
         "3: <middle>\n"
         "4: <end>\n"
     )
+
+
+def test_search_file_fuzzy_match_spans_lines_with_newline_insertion(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "fake.txt"
+    _set_output_terminal_width(monkeypatch, terminal_width=40)
+    monkeypatch.setattr(
+        text_matching,
+        "extract_text",
+        lambda source: ["need", "le"],
+    )
+
+    count = text_matching.search_file(
+        path,
+        text_matching.compile_search_pattern("needle", fuzzy=1),
+        before=0,
+        after=0,
+        red="<",
+        reset=">",
+    )
+
+    captured = capsys.readouterr()
+    assert count == 1
+    assert "1: <need>\n2: <le>\n" in captured.out
 
 
 def test_search_file_multiline_anchors_match_each_line(
