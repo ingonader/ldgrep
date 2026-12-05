@@ -1,8 +1,10 @@
+from io import BytesIO
 from pathlib import Path
 import logging
 import shutil
 import subprocess
 import sys
+from threading import Thread
 from types import SimpleNamespace
 import zipfile
 
@@ -16,6 +18,24 @@ DATA_DIR = Path(__file__).resolve().parents[1] / "data"
 
 def sample(name: str) -> Path:
     return DATA_DIR / name
+
+
+def make_image_bytes(*, exif_orientation: int | None = None) -> bytes:
+    """Create a small encoded image for OCR tests.
+
+    Args:
+        exif_orientation: Optional EXIF orientation value to embed.
+
+    Returns:
+        Encoded image bytes.
+    """
+    image = text_extraction.Image.new("RGB", (2, 3), "white")
+    exif = image.getexif()
+    if exif_orientation is not None:
+        exif[274] = exif_orientation
+    output = BytesIO()
+    image.save(output, format="JPEG", exif=exif)
+    return output.getvalue()
 
 
 def assert_text_contains(lines: list[str], text: str) -> None:
@@ -211,49 +231,154 @@ def test_ooxml_image_ocr_reads_only_embedded_image_files(
     assert calls == [(b"image bytes", "word/media/image1.png", "deu")]
 
 
-def test_ocr_image_invokes_tesseract(
+def test_ocr_image_reuses_thread_local_tesseract_apis(
     monkeypatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    result = SimpleNamespace(stdout=b"recognized text\n")
+    class FakeAPI:
+        def __init__(self) -> None:
+            self.images: list[object] = []
+
+        def SetImage(self, image: object) -> None:
+            self.images.append(image)
+
+        def GetUTF8Text(self) -> str:
+            return "recognized text\n"
+
+    apis: dict[str, FakeAPI] = {}
+    created_languages: list[str] = []
+
+    def fake_new_api(lang: str) -> FakeAPI:
+        created_languages.append(lang)
+        api = FakeAPI()
+        apis[lang] = api
+        return api
+
+    monkeypatch.setattr(text_extraction, "_new_ocr_api", fake_new_api)
+    monkeypatch.setattr(text_extraction, "_ocr_api_cache", text_extraction.local())
+    caplog.set_level(logging.DEBUG, logger="ldgrep")
+    image = make_image_bytes()
+
+    assert text_extraction._ocr_image(image, "image.png", lang="deu+eng") == [
+        "[OCR: image.png]",
+        "recognized text",
+    ]
+    text_extraction._ocr_image(image, "second.png", lang="deu+eng")
+    text_extraction._ocr_image(image, "third.png", lang="eng")
+    main_api = apis["deu+eng"]
+    english_api = apis["eng"]
+    thread_apis: list[FakeAPI] = []
+    worker = Thread(
+        target=lambda: thread_apis.append(text_extraction._get_ocr_api("deu+eng"))
+    )
+    worker.start()
+    worker.join()
+
+    assert created_languages == ["deu+eng", "eng", "deu+eng"]
+    assert len(main_api.images) == 2
+    assert len(english_api.images) == 1
+    assert thread_apis[0] is not main_api
+    assert "OCR completed for image.png: extracted 15 text characters" in caplog.text
+    assert "recognized text" not in caplog.text
+
+
+def test_ocr_image_applies_exif_orientation(monkeypatch) -> None:
+    class FakeAPI:
+        image_size: tuple[int, int] | None = None
+
+        def SetImage(self, image: object) -> None:
+            self.image_size = image.size
+
+        def GetUTF8Text(self) -> str:
+            return "recognized text"
+
+    api = FakeAPI()
+    monkeypatch.setattr(text_extraction, "_get_ocr_api", lambda _lang: api)
+
+    result = text_extraction._ocr_image(
+        make_image_bytes(exif_orientation=6), "rotated.jpg", lang="eng"
+    )
+
+    assert result == ["[OCR: rotated.jpg]", "recognized text"]
+    assert api.image_size == (3, 2)
+
+
+@pytest.mark.parametrize("api_behavior", ["empty", "error"])
+def test_ocr_image_falls_back_to_tesseract_cli(
+    monkeypatch, api_behavior: str
+) -> None:
+    class FakeAPI:
+        def SetImage(self, _image: object) -> None:
+            pass
+
+        def GetUTF8Text(self) -> str:
+            if api_behavior == "error":
+                raise RuntimeError("API recognition failed")
+            return ""
+
     calls: list[tuple[list[str], dict[str, object]]] = []
 
     def fake_run(command: list[str], **kwargs: object) -> SimpleNamespace:
         calls.append((command, kwargs))
-        return result
+        return SimpleNamespace(stdout=b"fallback text\n")
 
+    monkeypatch.setattr(text_extraction, "_get_ocr_api", lambda _lang: FakeAPI())
     monkeypatch.setattr(text_extraction.subprocess, "run", fake_run)
-    caplog.set_level(logging.DEBUG, logger="ldgrep")
+    image = make_image_bytes()
 
-    assert text_extraction._ocr_image(b"image bytes", "image.png", lang="deu+eng") == [
-        "[OCR: image.png]",
-        "recognized text",
+    assert text_extraction._ocr_image(image, "image.jpg", lang="deu+eng") == [
+        "[OCR: image.jpg]",
+        "fallback text",
     ]
     assert calls == [
         (
             ["tesseract", "stdin", "stdout", "-l", "deu+eng"],
             {
-                "input": b"image bytes",
+                "input": image,
                 "capture_output": True,
                 "check": True,
                 "timeout": 120,
             },
         )
     ]
-    assert "OCR completed for image.png: extracted 15 text characters" in caplog.text
-    assert "recognized text" not in caplog.text
+
+
+def test_tessdata_path_is_discovered_and_cached(monkeypatch) -> None:
+    result = SimpleNamespace(
+        stdout='List of available languages in "/usr/share/tessdata/":\neng\n',
+        stderr="",
+    )
+    calls: list[list[str]] = []
+
+    def fake_run(command: list[str], **_kwargs: object) -> SimpleNamespace:
+        calls.append(command)
+        return result
+
+    text_extraction._get_tessdata_path.cache_clear()
+    monkeypatch.delenv("TESSDATA_PREFIX", raising=False)
+    monkeypatch.setattr(text_extraction.subprocess, "run", fake_run)
+
+    try:
+        assert text_extraction._get_tessdata_path() == "/usr/share/tessdata/"
+        assert text_extraction._get_tessdata_path() == "/usr/share/tessdata/"
+        assert calls == [["tesseract", "--list-langs"]]
+    finally:
+        text_extraction._get_tessdata_path.cache_clear()
 
 
 def test_ocr_log_level_includes_recognized_text(
     monkeypatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    monkeypatch.setattr(
-        text_extraction.subprocess,
-        "run",
-        lambda *_args, **_kwargs: SimpleNamespace(stdout=b"recognized text\n"),
-    )
+    class FakeAPI:
+        def SetImage(self, _image: object) -> None:
+            pass
+
+        def GetUTF8Text(self) -> str:
+            return "recognized text\n"
+
+    monkeypatch.setattr(text_extraction, "_get_ocr_api", lambda _lang: FakeAPI())
     caplog.set_level(OCR_LOG_LEVEL, logger="ldgrep")
 
-    text_extraction._ocr_image(b"image bytes", "image.png", lang="eng")
+    text_extraction._ocr_image(make_image_bytes(), "image.png", lang="eng")
 
     ocr_records = [
         record for record in caplog.records if record.levelno == OCR_LOG_LEVEL

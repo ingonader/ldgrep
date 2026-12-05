@@ -2,16 +2,23 @@ from contextlib import contextmanager
 from collections.abc import Iterator, Mapping
 from contextvars import ContextVar
 from dataclasses import dataclass
+from functools import lru_cache
+from io import BytesIO
 import logging
+import os
 from pathlib import Path
 import re
 import shutil
 import subprocess
 import string
 import tempfile
+from threading import local
+from typing import Protocol
 from urllib.parse import unquote, urlsplit
 import zipfile
 import xml.etree.ElementTree as ET
+
+from PIL import Image, ImageOps
 
 from .file_discovery import SUPPORTED_IMAGE_EXTENSIONS
 from .output import OCR_LOG_LEVEL, capture_pymupdf_diagnostics
@@ -42,6 +49,19 @@ class OcrActivity:
     attempts: int = 0
 
 
+class _TesseractAPI(Protocol):
+    def SetImage(self, image: Image.Image) -> None: ...
+
+    def GetUTF8Text(self) -> str: ...
+
+
+@dataclass
+class _OcrApiCache:
+    process_id: int
+    apis: dict[str, _TesseractAPI]
+
+
+_ocr_api_cache = local()
 _current_ocr_activity: ContextVar[OcrActivity | None] = ContextVar(
     "ldgrep_ocr_activity", default=None
 )
@@ -79,8 +99,145 @@ def _debug_ocr(message: str, *args: object) -> None:
         logger.debug(message, *args)
 
 
+@lru_cache(maxsize=1)
+def _get_tessdata_path() -> str:
+    """Find the installed Tesseract language-data directory once per process.
+
+    Returns:
+        The directory containing the Tesseract `.traineddata` files.
+
+    Raises:
+        RuntimeError: If Tesseract or its language-data directory cannot be
+            located.
+    """
+    tessdata_prefix = os.environ.get("TESSDATA_PREFIX")
+    if tessdata_prefix:
+        return tessdata_prefix
+
+    try:
+        result = subprocess.run(
+            ["tesseract", "--list-langs"],
+            capture_output=True,
+            check=True,
+            text=True,
+            timeout=30,
+        )
+    except FileNotFoundError as exc:
+        raise RuntimeError(
+            "OCR requires Tesseract; install the tesseract-ocr system package."
+        ) from exc
+    except subprocess.TimeoutExpired as exc:
+        raise RuntimeError("Timed out while locating Tesseract language data.") from exc
+    except subprocess.CalledProcessError as exc:
+        details = (exc.stderr or exc.stdout or "").strip()
+        raise RuntimeError(
+            f"Could not locate Tesseract language data. {details}"
+        ) from exc
+
+    output = f"{result.stdout}\n{result.stderr}"
+    match = re.search(r'List of available languages in "([^"]+)"', output)
+    if match is None:
+        raise RuntimeError(
+            "Could not determine the Tesseract language-data directory; "
+            "set TESSDATA_PREFIX to its path."
+        )
+    return match.group(1)
+
+
+def _new_ocr_api(lang: str) -> _TesseractAPI:
+    """Create a Tesseract API instance.
+
+    Args:
+        lang: Tesseract language code or `+`-separated language codes.
+
+    Returns:
+        An initialized Tesseract API instance.
+
+    Raises:
+        RuntimeError: If tesserocr, Tesseract, or the requested language data
+            cannot be initialized.
+    """
+    try:
+        from tesserocr import PyTessBaseAPI
+    except (ImportError, OSError) as exc:
+        raise RuntimeError(
+            "OCR requires tesserocr and the Tesseract system library; "
+            "install the tesseract-ocr system package."
+        ) from exc
+    try:
+        return PyTessBaseAPI(path=_get_tessdata_path(), lang=lang)
+    except RuntimeError as exc:
+        raise RuntimeError(
+            f"Could not initialize Tesseract for language {lang!r}; "
+            f"ensure its language data is installed. {exc}"
+        ) from exc
+
+
+def _get_ocr_api(lang: str) -> _TesseractAPI:
+    """Get this thread's reusable Tesseract API for a language.
+
+    Args:
+        lang: Tesseract language code or `+`-separated language codes.
+
+    Returns:
+        A cached API instance owned by the current thread and process.
+
+    Raises:
+        RuntimeError: If tesserocr or the requested Tesseract language data
+            cannot be initialized.
+    """
+    cache = getattr(_ocr_api_cache, "cache", None)
+    process_id = os.getpid()
+    if not isinstance(cache, _OcrApiCache) or cache.process_id != process_id:
+        cache = _OcrApiCache(process_id=process_id, apis={})
+        _ocr_api_cache.cache = cache
+
+    if lang not in cache.apis:
+        cache.apis[lang] = _new_ocr_api(lang)
+    return cache.apis[lang]
+
+
+def _run_tesseract_cli(image: bytes, source: str, lang: str) -> str:
+    """Run the Tesseract command-line fallback for an image.
+
+    Args:
+        image: Encoded image data to recognize.
+        source: Description of the image, included in error messages.
+        lang: Tesseract language code or `+`-separated language codes.
+
+    Returns:
+        Recognized text with surrounding whitespace removed.
+
+    Raises:
+        RuntimeError: If Tesseract is unavailable, times out, or cannot process
+            the image.
+    """
+    try:
+        result = subprocess.run(
+            ["tesseract", "stdin", "stdout", "-l", lang],
+            input=image,
+            capture_output=True,
+            check=True,
+            timeout=120,
+        )
+    except FileNotFoundError as exc:
+        raise RuntimeError(
+            "OCR requires Tesseract; install the tesseract-ocr system package."
+        ) from exc
+    except subprocess.TimeoutExpired as exc:
+        raise RuntimeError(f"OCR timed out while processing {source}.") from exc
+    except subprocess.CalledProcessError as exc:
+        details = (
+            exc.stderr.decode("utf-8", errors="replace")
+            if isinstance(exc.stderr, bytes)
+            else (exc.stderr or "")
+        ).strip()
+        raise RuntimeError(f"Tesseract could not process {source}. {details}") from exc
+    return result.stdout.decode("utf-8", errors="replace").strip()
+
+
 def _ocr_image(image: bytes, source: str, lang: str) -> list[str]:
-    """Recognize text in one image using the Tesseract command-line program.
+    """Recognize text in one image using a reusable tesserocr API instance.
 
     Args:
         image: Encoded image data to recognize.
@@ -93,40 +250,40 @@ def _ocr_image(image: bytes, source: str, lang: str) -> list[str]:
         empty list when no text is recognized.
 
     Raises:
-        RuntimeError: If Tesseract is unavailable, times out, or cannot
-            process the image.
+        RuntimeError: If Tesseract is unavailable or cannot process the image.
     """
     activity = _current_ocr_activity.get()
     if activity is not None:
         activity.attempts += 1
     _debug_ocr("OCR attempted for %s", source)
 
+    api_error: OSError | RuntimeError | None = None
     try:
-        result = subprocess.run(
-            ["tesseract", "stdin", "stdout", "-l", lang],
-            input=image,
-            capture_output=True,
-            check=True,
-            timeout=120,
-        )
-    except FileNotFoundError as exc:
-        _debug_ocr("OCR unavailable for %s: Tesseract is not installed", source)
-        raise RuntimeError(
-            "OCR requires Tesseract; install the tesseract-ocr system package."
-        ) from exc
-    except subprocess.TimeoutExpired as exc:
-        _debug_ocr("OCR unavailable for %s: timed out", source)
-        raise RuntimeError(f"OCR timed out while processing {source}.") from exc
-    except subprocess.CalledProcessError as exc:
-        details = (
-            exc.stderr.decode("utf-8", errors="replace")
-            if isinstance(exc.stderr, bytes)
-            else (exc.stderr or "")
-        ).strip()
+        api = _get_ocr_api(lang)
+        with Image.open(BytesIO(image)) as opened_image:
+            with ImageOps.exif_transpose(opened_image) as pil_image:
+                api.SetImage(pil_image)
+                text = api.GetUTF8Text().strip()
+    except (OSError, RuntimeError) as exc:
+        api_error = exc
         _debug_ocr("OCR unavailable for %s: Tesseract could not process it", source)
-        raise RuntimeError(f"Tesseract could not process {source}. {details}") from exc
+        _debug_ocr("Using Tesseract command-line fallback for %s", source)
 
-    text = result.stdout.decode("utf-8", errors="replace").strip()
+    if api_error is not None:
+        try:
+            text = _run_tesseract_cli(image, source, lang)
+        except RuntimeError as fallback_error:
+            raise RuntimeError(
+                f"tesserocr could not process {source}: {api_error}. "
+                f"Command-line fallback also failed: {fallback_error}"
+            ) from fallback_error
+    elif not text:
+        _debug_ocr(
+            "OCR returned no text for %s; using Tesseract command-line fallback",
+            source,
+        )
+        text = _run_tesseract_cli(image, source, lang)
+
     if not text:
         _debug_ocr("OCR completed for %s: no text recognized", source)
         return []

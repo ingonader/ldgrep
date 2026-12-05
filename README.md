@@ -134,7 +134,9 @@ extracted text contains fewer than 100 characters by default; otherwise only
 embedded images on that page are OCRed. Change this per-page threshold with
 `--ocr-min-text CHARS`. This flag controls OCR inside documents;
 standalone image files selected with `-e` are always OCRed. OCR requires the
-Tesseract executable. OCR for legacy `.doc`, `.ppt`, and `.xls` files also
+Tesseract executable. Image EXIF orientation is applied before OCR. The
+command-line engine is used as a fallback if the tesserocr API fails or
+recognizes no text. OCR for legacy `.doc`, `.ppt`, and `.xls` files also
 requires LibreOffice. The default OCR languages are English and German; use
 `--ocr-lang LANG` (for example, `eng` or `eng+fra`) to select installed
 Tesseract language data.
@@ -176,7 +178,7 @@ Run `ldgrep --help` (or `uvx ldgrep --help`) to see the options in the terminal.
 | `--include-archives` | `-a` | Also inspect supported archive files found at the given paths and search eligible members. Archive pathname filters apply to the container's directory; member pathname filters apply separately inside it (so the pathname filter is applied twice for archives, for the container and the content). Ordinary files are searched first. |
 | `--ocr` |  | Use Tesseract to extract text from inline local images in Markdown, and embedded images in Office and OpenDocument files and PDFs. Standalone images selected with `-e` are OCRed automatically. For PDFs, OCR a whole page when its extracted text is below the configured threshold; otherwise OCR its embedded images. |
 | `--ocr-min-text CHARS` |  | With `--ocr`, OCR each PDF page as a whole when its extracted text contains fewer than this many characters. Default: `100`; must be non-negative. |
-| `--ocr-lang LANG` |  | Tesseract language code(s), joined with `+` (for example, `eng+deu`). Passed directly to `tesseract` command. Default: `eng+deu`. |
+| `--ocr-lang LANG` |  | Tesseract language code(s), joined with `+` (for example, `eng+deu`). Passed directly to the Tesseract OCR engine. Default: `eng+deu`. |
 | `--before-context N` | `-B N` | Print up to `N` lines before each matching line. Default: `0`. |
 | `--after-context N` | `-A N` | Print up to `N` lines after each matching line. Default: `0`. |
 | `--context N` | `-C N` | Print up to `N` lines before and after each match. This overrides `-A` and `-B` if they are also supplied. |

@@ -15,6 +15,24 @@ from ldgrep import ldgrep
 from ldgrep import text_extraction
 
 
+def _mock_ocr_engine(monkeypatch: pytest.MonkeyPatch, text: str) -> None:
+    """Provide deterministic OCR output for CLI integration tests.
+
+    Args:
+        monkeypatch: Pytest fixture used to replace OCR engine dependencies.
+        text: Text returned by the fake OCR engine.
+    """
+    monkeypatch.setattr(text_extraction, "_ocr_api_cache", text_extraction.local())
+    monkeypatch.setattr(
+        text_extraction,
+        "_new_ocr_api",
+        lambda _lang: SimpleNamespace(
+            SetImage=lambda _image: None,
+            GetUTF8Text=lambda: text,
+        ),
+    )
+
+
 @pytest.mark.parametrize(
     ("value", "expected"),
     [
@@ -608,12 +626,8 @@ def test_info_summary_reports_standalone_image_ocr(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     image = tmp_path / "scan.png"
-    image.write_bytes(b"image")
-    monkeypatch.setattr(
-        text_extraction.subprocess,
-        "run",
-        lambda *_args, **_kwargs: SimpleNamespace(stdout=b"needle\n"),
-    )
+    text_extraction.Image.new("RGB", (2, 2), "white").save(image, format="PNG")
+    _mock_ocr_engine(monkeypatch, "needle\n")
     monkeypatch.setattr(
         ldgrep.sys,
         "argv",
@@ -638,12 +652,10 @@ def test_ocr_markdown_image_logs_and_searches_recognized_text(
 ) -> None:
     markdown = tmp_path / "notes.md"
     markdown.write_text("![scan](scan.png)\n", encoding="utf-8")
-    (tmp_path / "scan.png").write_bytes(b"image")
-    monkeypatch.setattr(
-        text_extraction.subprocess,
-        "run",
-        lambda *_args, **_kwargs: SimpleNamespace(stdout=b"needle from image\n"),
+    text_extraction.Image.new("RGB", (2, 2), "white").save(
+        tmp_path / "scan.png", format="PNG"
     )
+    _mock_ocr_engine(monkeypatch, "needle from image\n")
     monkeypatch.setattr(
         ldgrep.sys,
         "argv",
