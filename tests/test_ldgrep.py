@@ -217,6 +217,24 @@ def test_run_uses_fuzzy_matching_for_content_pattern(
     assert "<cut>" in capsys.readouterr().out
 
 
+@pytest.mark.parametrize("fixed_option", ["--fixed", "-F"])
+def test_run_matches_content_pattern_literally(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+    fixed_option: str,
+) -> None:
+    path = tmp_path / "sample.md"
+    path.write_text("a.b\naxb\n", encoding="utf-8")
+    _prepare_cli(monkeypatch, "a.b", str(path), fixed_option)
+
+    assert ldgrep._run() == 0
+
+    output = capsys.readouterr().out
+    assert "<a.b>" in output
+    assert "axb" not in output
+
+
 @pytest.mark.parametrize("fuzzy_args", [[], ["--fuzzy", "0"]])
 def test_run_without_fuzzy_preserves_exact_matching(
     monkeypatch: pytest.MonkeyPatch,

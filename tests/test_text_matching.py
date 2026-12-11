@@ -34,6 +34,13 @@ def test_compile_search_pattern_selects_multiline_mode(
     assert bool(pattern.flags & re.MULTILINE) is multiline
 
 
+def test_compile_search_pattern_escapes_fixed_pattern() -> None:
+    pattern = text_matching.compile_search_pattern("a.b", fixed=True)
+
+    assert pattern.search("a.b") is not None
+    assert pattern.search("axb") is None
+
+
 @pytest.mark.parametrize(
     ("text", "fuzzy_counts"),
     [

@@ -51,19 +51,23 @@ def compile_search_pattern(
     pattern: str,
     ignore_case: bool = False,
     fuzzy: int = 0,
+    fixed: bool = False,
 ) -> re.Pattern[str] | regex.Pattern[str]:
-    """Compile a regex with multiline support and optional fuzzy matching.
+    """Compile a search pattern with multiline and optional fuzzy matching.
 
     Args:
-        pattern: Regular expression source to compile.
+        pattern: Regular expression source, or literal text when ``fixed``.
         ignore_case: Whether to match case-insensitively.
         fuzzy: Maximum insertions, deletions, and substitutions allowed.
+        fixed: Whether to treat every character in ``pattern`` as literal.
 
     Returns:
         The compiled pattern. Fuzzy patterns use the ``regex`` module and
         newline-containing expressions enable ``re.MULTILINE``.
     """
     flags = re.IGNORECASE if ignore_case else 0
+    if fixed:
+        pattern = re.escape(pattern)
 
     if _contains_newline(pattern):
         flags |= re.MULTILINE

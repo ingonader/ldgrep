@@ -170,7 +170,7 @@ def _run() -> int:
             "Search "
             + ", ".join([i[1:] for i in SUPPORTED_EXTENSIONS])
             + " as well as any other plain-text files "
-            + "using regular expressions."
+            + "using regular expressions, or literal text with --fixed."
         ),
         formatter_class=PreserveNewlinesFormatter,
     )
@@ -178,7 +178,8 @@ def _run() -> int:
     parser.add_argument(
         "pattern",
         help=(
-            "Required. Python regular expression searched in the extracted text. "
+            "Required. Pattern searched in the extracted text. "
+            + "Use --fixed to treat it as literal text. "
             + "Expressions containing '\\n' can match across lines; otherwise "
             + "each line is searched independently."
         ),
@@ -287,6 +288,13 @@ def _run() -> int:
             "Ignore case in the content pattern, file-name pattern, and "
             + "directory pathname-inclusion and exclusion patterns."
         ),
+    )
+
+    parser.add_argument(
+        "-F",
+        "--fixed",
+        action="store_true",
+        help="Treat the content pattern as literal text instead of a regular expression.",
     )
 
     parser.add_argument(
@@ -505,6 +513,7 @@ def _run() -> int:
             args.pattern,
             args.ignore_case,
             fuzzy=args.fuzzy,
+            fixed=args.fixed,
         )
     except (re.error, regex.error) as exc:
         parser.error(f"Invalid regular expression: {exc}")
