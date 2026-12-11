@@ -179,8 +179,9 @@ def _run() -> int:
         "pattern",
         help=(
             "Required. Pattern searched in the extracted text. "
-            + "Use --fixed to treat it as literal text. "
-            + "Expressions containing '\\n' can match across lines; otherwise "
+            + "Use --fixed to treat it as literal text; then '\\n' is literal "
+            + "and cross-line matching requires an actual newline. "
+            + "In regex mode, expressions containing '\\n' can match across lines; otherwise "
             + "each line is searched independently."
         ),
     )
@@ -294,7 +295,10 @@ def _run() -> int:
         "-F",
         "--fixed",
         action="store_true",
-        help="Treat the content pattern as literal text instead of a regular expression.",
+        help=(
+            "Treat the content pattern literally; '\\n' is a backslash and n, "
+            "not a line break."
+        ),
     )
 
     parser.add_argument(
