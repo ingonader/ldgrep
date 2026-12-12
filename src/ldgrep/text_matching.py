@@ -224,7 +224,7 @@ def search_file(
     use_ocr: bool = False,
     ocr_min_text: int = 100,
     ocr_lang: str = "eng+deu",
-    maxhits: int | None = None,
+    max_hits: int | None = None,
 ) -> int:
     """Extract, search, and print a file's matching lines and context.
 
@@ -246,7 +246,7 @@ def search_file(
         ocr_min_text: Minimum PDF page-text characters before using
             embedded-image OCR instead of whole-page OCR for that page.
         ocr_lang: Tesseract language code or `+`-separated language codes.
-        maxhits: Optional maximum number of individual regex matches to display.
+        max_hits: Optional maximum number of individual regex matches to display.
 
     Returns:
         Number of individual regex matches found, or zero if extraction fails
@@ -257,7 +257,7 @@ def search_file(
         if link_path is not None and display_name is not None
         else display_name or str(path)
     )
-    if maxhits == 0:
+    if max_hits == 0:
         return 0
 
     suffix = path.suffix.lower()
@@ -318,7 +318,7 @@ def search_file(
             offset += len(line) + 1
 
         for match in pattern.finditer(text):
-            if maxhits is not None and len(hit_spans) >= maxhits:
+            if max_hits is not None and len(hit_spans) >= max_hits:
                 break
             start_line = bisect_right(line_starts, match.start()) - 1
             end_line = bisect_right(line_starts, match.end()) - 1
@@ -336,7 +336,7 @@ def search_file(
             hit_spans.append(spans)
     else:
         for index, line in enumerate(lines):
-            if maxhits is not None and len(hit_spans) >= maxhits:
+            if max_hits is not None and len(hit_spans) >= max_hits:
                 break
             for match in pattern.finditer(line):
                 hit_spans.append(
@@ -344,7 +344,7 @@ def search_file(
                         (index, match.start(), match.end()),
                     ]
                 )
-                if maxhits is not None and len(hit_spans) >= maxhits:
+                if max_hits is not None and len(hit_spans) >= max_hits:
                     break
 
     line_spans: list[list[tuple[int, int]]] = [[] for _ in lines]

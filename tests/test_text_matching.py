@@ -217,7 +217,7 @@ def test_search_file_limits_regex_hits_without_limiting_context(
         re.compile("needle"),
         before=1,
         after=1,
-        maxhits=1,
+        max_hits=1,
     )
 
     captured = capsys.readouterr()
@@ -233,7 +233,7 @@ def test_search_file_limits_regex_hits_without_limiting_context(
     assert "needle two" not in captured.out
 
 
-def test_search_file_maxhits_counts_occurrences_on_one_line(
+def test_search_file_max_hits_counts_occurrences_on_one_line(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
     tmp_path: Path,
@@ -253,7 +253,7 @@ def test_search_file_maxhits_counts_occurrences_on_one_line(
         after=1,
         red="<",
         reset=">",
-        maxhits=1,
+        max_hits=1,
     )
 
     captured = capsys.readouterr()
@@ -261,13 +261,13 @@ def test_search_file_maxhits_counts_occurrences_on_one_line(
     assert "1: <needle> needle\n2- next\n" in captured.out
 
 
-def test_search_file_with_zero_maxhits_does_not_extract(
+def test_search_file_with_zero_max_hits_does_not_extract(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
     tmp_path: Path,
 ) -> None:
     def fail_extraction(source: Path) -> list[str]:
-        pytest.fail("search should stop when maxhits is zero")
+        pytest.fail("search should stop when max_hits is zero")
 
     monkeypatch.setattr(text_matching, "extract_text", fail_extraction)
 
@@ -277,7 +277,7 @@ def test_search_file_with_zero_maxhits_does_not_extract(
             re.compile("needle"),
             before=0,
             after=0,
-            maxhits=0,
+            max_hits=0,
         )
         == 0
     )

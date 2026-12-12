@@ -399,7 +399,7 @@ def _run() -> int:
     )
 
     parser.add_argument(
-        "--maxdocs",
+        "--max-docs",
         type=int,
         default=None,
         metavar="N",
@@ -407,7 +407,7 @@ def _run() -> int:
     )
 
     parser.add_argument(
-        "--maxhits",
+        "--max-hits",
         type=int,
         default=None,
         metavar="N",
@@ -499,10 +499,10 @@ def _run() -> int:
     if args.matchlen is not None and args.matchlen < 1:
         parser.error("Match length must be a positive integer")
 
-    if args.maxdocs is not None and args.maxdocs < 0:
+    if args.max_docs is not None and args.max_docs < 0:
         parser.error("Maximum documents must be non-negative")
 
-    if args.maxhits is not None and args.maxhits < 0:
+    if args.max_hits is not None and args.max_hits < 0:
         parser.error("Maximum hits must be non-negative")
 
     if args.ocr_min_text < 0:
@@ -735,7 +735,7 @@ def _run() -> int:
     # Print number of files, and number of archives and their content-files.
     files_searched = 0
     files_total = len(files)
-    files_to_search = files if args.maxdocs is None else files[: args.maxdocs]
+    files_to_search = files if args.max_docs is None else files[: args.max_docs]
     if args.include_archives:
         print(
             f"Found {files_total} files, and {len(archives)} archives containing another {len(archive_members)} files..."
@@ -771,9 +771,9 @@ def _run() -> int:
 
     def search_hit_options() -> dict[str, int]:
         """Return the per-document hit limit, if the user configured one."""
-        if args.maxhits is None:
+        if args.max_hits is None:
             return {}
-        return {"maxhits": args.maxhits}
+        return {"max_hits": args.max_hits}
 
     # Search ordinary files first, updating progress after each completed file.
     for path in files_to_search:
@@ -813,8 +813,8 @@ def _run() -> int:
 
         remaining_docs = (
             len(archive_members)
-            if args.maxdocs is None
-            else max(0, args.maxdocs - files_searched)
+            if args.max_docs is None
+            else max(0, args.max_docs - files_searched)
         )
         archive_members_to_search = archive_members[:remaining_docs]
         print(f"Searching {len(archive_members_to_search)} files in archives...")

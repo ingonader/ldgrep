@@ -70,10 +70,10 @@ def _prepare_cli(monkeypatch: pytest.MonkeyPatch, *args: str) -> None:
         (["needle", "input", "-B", "-1"], "Context values must be non-negative"),
         (["needle", "input", "-l", "0"], "Match length must be a positive integer"),
         (
-            ["needle", "input", "--maxdocs", "-1"],
+            ["needle", "input", "--max-docs", "-1"],
             "Maximum documents must be non-negative",
         ),
-        (["needle", "input", "--maxhits", "-1"], "Maximum hits must be non-negative"),
+        (["needle", "input", "--max-hits", "-1"], "Maximum hits must be non-negative"),
         (
             ["needle", "input", "--ocr-min-text", "-1"],
             "OCR minimum text threshold must be non-negative",
@@ -288,7 +288,7 @@ def test_run_limits_hits_per_document_with_context(
         str(tmp_path),
         "--sort",
         "a",
-        "--maxhits",
+        "--max-hits",
         "2",
         "--after-context",
         "1",
@@ -326,7 +326,7 @@ def test_run_limits_documents_across_files_and_archive_members(
         "--include-archives",
         "--sort",
         "a",
-        "--maxdocs",
+        "--max-docs",
         "2",
     )
 
@@ -338,8 +338,7 @@ def test_run_limits_documents_across_files_and_archive_members(
     assert "needle second member" not in captured.out
     assert "Searching 1 files in archives..." in captured.out
     assert (
-        "Searched 1 files, and 1 archives containing another 1 files."
-        in captured.out
+        "Searched 1 files, and 1 archives containing another 1 files." in captured.out
     )
 
 
@@ -539,9 +538,7 @@ def test_run_accepts_count_tool_mode(
     tmp_path: Path,
 ) -> None:
     path = tmp_path / "report.docx"
-    _prepare_cli(
-        monkeypatch, "needle", str(path), "--tool-errors", "count"
-    )
+    _prepare_cli(monkeypatch, "needle", str(path), "--tool-errors", "count")
     monkeypatch.setattr(ldgrep, "collect_files", lambda *args: [path])
 
     def fake_search(*args, **kwargs) -> int:
@@ -688,7 +685,9 @@ def test_run_clears_completed_progress_line(
     monkeypatch.setattr(ldgrep, "progress_enabled", lambda: True)
 
     def show_progress(*args: object, **kwargs: object) -> None:
-        print("\r[####################] 100.0% final.md", end="", file=ldgrep.sys.stderr)
+        print(
+            "\r[####################] 100.0% final.md", end="", file=ldgrep.sys.stderr
+        )
 
     monkeypatch.setattr(ldgrep, "show_search_progress", show_progress)
 
@@ -738,9 +737,7 @@ def test_run_reports_only_paths_actually_excluded(
     excluded.parent.mkdir(parents=True)
     included.write_text("needle\n")
     excluded.write_text("needle\n")
-    _prepare_cli(
-        monkeypatch, "needle", str(tmp_path), "--exclude", "+custom"
-    )
+    _prepare_cli(monkeypatch, "needle", str(tmp_path), "--exclude", "+custom")
     monkeypatch.setattr(ldgrep, "search_file", lambda *args, **kwargs: 1)
 
     assert ldgrep._run() == 0
@@ -852,10 +849,10 @@ def test_run_searches_matching_archive_members(
         *,
         display_name: str | None = None,
         link_path: Path | None = None,
-        maxhits: int,
+        max_hits: int,
     ) -> int:
         assert path.read_bytes() == b"archive text"
-        search_calls.append((path, display_name, link_path, maxhits))
+        search_calls.append((path, display_name, link_path, max_hits))
         return 1
 
     _prepare_cli(
@@ -863,26 +860,24 @@ def test_run_searches_matching_archive_members(
         "needle",
         str(archive),
         "--include-archives",
-        "--maxhits",
+        "--max-hits",
         "2",
         "-e",
         "+.*",
     )
     monkeypatch.setattr(ldgrep, "collect_archives", lambda *args: [archive])
-    monkeypatch.setattr(
-        ldgrep, "archive_member_names", lambda path: ("zip", [member])
-    )
+    monkeypatch.setattr(ldgrep, "archive_member_names", lambda path: ("zip", [member]))
     monkeypatch.setattr(ldgrep, "copy_archive_member", copy_member)
     monkeypatch.setattr(ldgrep, "search_file", search_file)
 
     assert ldgrep._run() == 0
 
     assert len(search_calls) == 1
-    searched_path, display_name, link_path, maxhits = search_calls[0]
+    searched_path, display_name, link_path, max_hits = search_calls[0]
     assert searched_path.suffix == ".md"
     assert display_name == member
     assert link_path == archive
-    assert maxhits == 2
+    assert max_hits == 2
     captured = capsys.readouterr()
     assert "Found 0 files, and 1 archives containing another 1 files..." in captured.out
     assert (
@@ -912,14 +907,14 @@ def test_run_searches_zstandard_tar_archive(
         *,
         display_name: str | None = None,
         link_path: Path | None = None,
-        maxhits: int,
+        max_hits: int,
     ) -> int:
         assert path.read_bytes()
         search_calls.append((display_name, link_path))
         return 1
 
     _prepare_cli(
-        monkeypatch, "needle", str(archive), "-a", "-e", "md", "--maxhits", "2"
+        monkeypatch, "needle", str(archive), "-a", "-e", "md", "--max-hits", "2"
     )
     monkeypatch.setattr(ldgrep, "search_file", search_file)
 
@@ -928,8 +923,7 @@ def test_run_searches_zstandard_tar_archive(
     assert any(display_name == "moby-dick.md" for display_name, _ in search_calls)
     assert all(link_path == archive.resolve() for _, link_path in search_calls)
     assert (
-        "Searched 0 files, and 1 archives containing another"
-        in capsys.readouterr().out
+        "Searched 0 files, and 1 archives containing another" in capsys.readouterr().out
     )
 
 
@@ -958,14 +952,14 @@ def test_run_searches_nested_zstandard_tar_archive(
         *,
         display_name: str | None = None,
         link_path: Path | None = None,
-        maxhits: int,
+        max_hits: int,
     ) -> int:
         assert path.read_bytes()
         searched_documents.append(display_name)
         return 1
 
     _prepare_cli(
-        monkeypatch, "needle", str(outer_archive), "-a", "-e", "md", "--maxhits", "2"
+        monkeypatch, "needle", str(outer_archive), "-a", "-e", "md", "--max-hits", "2"
     )
     monkeypatch.setattr(ldgrep, "search_file", search_file)
 
@@ -990,7 +984,9 @@ def test_run_searches_members_in_recursively_nested_archives(
     with zipfile.ZipFile(outer_archive, "w") as archive:
         archive.writestr("middle.zip", middle_archive.getvalue())
 
-    _prepare_cli(monkeypatch, "nested archive", str(outer_archive), "--include-archives")
+    _prepare_cli(
+        monkeypatch, "nested archive", str(outer_archive), "--include-archives"
+    )
 
     assert ldgrep._run() == 0
 
