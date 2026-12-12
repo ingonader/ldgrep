@@ -2,3 +2,6 @@ src/ldgrep/__pycache__/*
 tests/__pycache__/*
 .coverage
 htmlcov/
+
+# line profiler:
+ldgrep.ldgrep.lprof

@@ -23,6 +23,17 @@ matching, the search can span multiple lines when the expression contains one
 or more `\n` sequences. In that multiline mode, `^` and `$` match the
 beginning and end of any line, and `.` does not match line breaks.
 
+Multiline searches use overlapping windows for documents exceeding either the
+configured span or the 10-line short-document boundary. The
+`--max-match-line-span N` option sets the maximum number of consecutive lines
+in each window (default: `10`);
+the window advances by one line at a time, so matches spanning up to `N` lines
+can be found across any line boundary. Matches requiring more than `N` lines
+are not found. Documents within both limits are searched as before. Lookarounds
+and end-of-input-sensitive assertions are evaluated within each window, so they
+may behave differently at a window edge than they would against the complete
+document.
+
 Use `--fuzzy N` to allow up to `N` total insertions, deletions, or substitutions
 in the content pattern. Fuzzy matching supports regular expressions, including
 alternatives and character classes. It can span line boundaries even when the
@@ -200,6 +211,7 @@ Run `ldgrep --help` (or `uvx ldgrep --help`) to see the options in the terminal.
 | `--matchlen N` | `-l N` | Limit displayed line excerpts to approximately `N` characters, centered on each match. A match longer than this value is kept whole. Context-only lines are shortened from the beginning. Must be a positive integer. |
 | `--max-docs N` |  | Limit the total number of documents searched, including archive members. Ordinary files are searched before archive members. Must be non-negative; without this option, all candidate documents are searched. |
 | `--max-hits N` |  | Limit the number of individual regex matches displayed per document. Context lines do not count toward this limit. Must be non-negative; without this option, all matches are displayed. |
+| `--max-match-line-span N` |  | Maximum number of consecutive lines considered by one multiline regex search window. Overlapping windows advance one line at a time. Matches spanning more than `N` lines are not found. Default: `10`; must be positive. |
 | `--sort KEY[r]` |  | Sort ordinary files and archives before searching. `a` sorts alphabetically by fully resolved path; `c` sorts by change time; `t` by modification time (default); `u` by last access time. Time sorts place newest files first. Add `r` to reverse the selected order, e.g. `--sort tr` searches oldest-modified files first. `--sort r` reverses alphabetical order. |
 | `--color MODE` | `-c MODE` | Set match coloring to `auto`, `always`, or `never`. `auto` (the default) uses color when standard output is a terminal. |
 | `--log-level LEVEL` |  | Set logging detail to `OCR`, `DEBUG`, `INFO`, `WARNING` (default), `ERROR`, or `CRITICAL`. Logs are written to standard error. INFO reports one summary per processed file; DEBUG includes OCR decisions and diagnostics; OCR also prints text extracted by OCR. Progress bars are disabled at INFO, DEBUG, and OCR. |

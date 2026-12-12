@@ -2,6 +2,7 @@ import logging
 import re
 import sys
 from bisect import bisect_right
+from collections.abc import Iterator
 from pathlib import Path
 
 import regex
@@ -10,6 +11,11 @@ from .file_discovery import SUPPORTED_IMAGE_EXTENSIONS
 from .output import print_file, progress_enabled, report_tool_message
 from .regex_utils import compile_pattern
 from .text_extraction import extract_text, track_ocr_activity
+
+# from line_profiler import profile
+
+# works only with one parameter, for some reason:
+# uv run kernprof -l -v -m ldgrep.ldgrep -- 'ab(.*\n.*){0,4}ab'
 
 logger = logging.getLogger("ldgrep")
 
@@ -26,6 +32,11 @@ OCR_DOCUMENT_EXTENSIONS = {
     ".xlsx",
     ".ods",
 }
+
+DEFAULT_MAX_MATCH_LINE_SPAN = 10
+# Avoid window setup for short documents; documents exceeding this line count
+# use overlapping windows even when the configured span is larger.
+MULTILINE_WINDOW_LINE_THRESHOLD = 10
 
 
 def _contains_newline(pattern: str) -> bool:
@@ -45,6 +56,36 @@ def _contains_newline(pattern: str) -> bool:
         backslash_count = 0
 
     return False
+
+
+def _iter_multiline_windows(
+    text: str,
+    lines: list[str],
+    line_starts: list[int],
+    max_match_line_span: int,
+) -> Iterator[tuple[int, str]]:
+    """Yield overlapping multiline search windows and their document offsets.
+
+    Args:
+        text: Newline-joined document text.
+        lines: Extracted document lines.
+        line_starts: Absolute character offsets for each line in ``text``.
+        max_match_line_span: Maximum number of lines in each window.
+
+    Yields:
+        A window's absolute starting offset and text.
+    """
+    line_count = len(lines)
+    # Include partial windows at the end so every possible starting line is searched.
+    for start_line in range(line_count):
+        end_line = min(start_line + max_match_line_span, line_count)
+        start_offset = line_starts[start_line]
+        end_offset = line_starts[end_line] - 1 if end_line < line_count else len(text)
+        if start_line == 0 and end_line == line_count:
+            window_text = text
+        else:
+            window_text = text[start_offset:end_offset]
+        yield start_offset, window_text
 
 
 def compile_search_pattern(
@@ -211,6 +252,7 @@ def truncate_context_line(line: str, matchlen: int) -> str:
     return line
 
 
+# @profile
 def search_file(
     path: Path,
     pattern: re.Pattern[str] | regex.Pattern[str],
@@ -225,6 +267,7 @@ def search_file(
     ocr_min_text: int = 100,
     ocr_lang: str = "eng+deu",
     max_hits: int | None = None,
+    max_match_line_span: int = DEFAULT_MAX_MATCH_LINE_SPAN,
 ) -> int:
     """Extract, search, and print a file's matching lines and context.
 
@@ -247,6 +290,9 @@ def search_file(
             embedded-image OCR instead of whole-page OCR for that page.
         ocr_lang: Tesseract language code or `+`-separated language codes.
         max_hits: Optional maximum number of individual regex matches to display.
+        max_match_line_span: Maximum consecutive lines in a multiline regex
+            search window. Windowing is applied when a document exceeds this
+            span or the global short-document threshold.
 
     Returns:
         Number of individual regex matches found, or zero if extraction fails
@@ -317,23 +363,51 @@ def search_file(
             line_starts.append(offset)
             offset += len(line) + 1
 
-        for match in pattern.finditer(text):
-            if max_hits is not None and len(hit_spans) >= max_hits:
-                break
-            start_line = bisect_right(line_starts, match.start()) - 1
-            end_line = bisect_right(line_starts, match.end()) - 1
-            spans = []
-            for index in range(start_line, end_line + 1):
-                line_start = line_starts[index]
-                line_end = line_start + len(lines[index])
-                spans.append(
-                    (
-                        index,
-                        max(match.start(), line_start) - line_start,
-                        min(match.end(), line_end) - line_start,
+        if (
+            len(lines) <= max_match_line_span
+            and len(lines) <= MULTILINE_WINDOW_LINE_THRESHOLD
+        ):
+            windows = ((0, text),)
+        else:
+            windows = _iter_multiline_windows(
+                text,
+                lines,
+                line_starts,
+                max_match_line_span,
+            )
+
+        window_hits: list[tuple[tuple[int, int], list[tuple[int, int, int]]]] = []
+        seen_match_keys: set[tuple[int, int]] = set()
+        for window_offset, window_text in windows:
+            for match in pattern.finditer(window_text):
+                absolute_start = window_offset + match.start()
+                absolute_end = window_offset + match.end()
+                match_key = (absolute_start, absolute_end)
+                if match_key in seen_match_keys:
+                    continue
+                seen_match_keys.add(match_key)
+
+                start_line = bisect_right(line_starts, absolute_start) - 1
+                end_line = bisect_right(line_starts, absolute_end) - 1
+                spans = []
+                for index in range(start_line, end_line + 1):
+                    line_start = line_starts[index]
+                    line_end = line_start + len(lines[index])
+                    spans.append(
+                        (
+                            index,
+                            max(absolute_start, line_start) - line_start,
+                            min(absolute_end, line_end) - line_start,
+                        )
                     )
-                )
-            hit_spans.append(spans)
+                window_hits.append((match_key, spans))
+
+        # A later overlapping window may find a match starting before a hit
+        # found in an earlier window, so order and limit only after deduplication.
+        window_hits.sort(key=lambda hit: hit[0])
+        if max_hits is not None:
+            window_hits = window_hits[:max_hits]
+        hit_spans.extend(spans for _, spans in window_hits)
     else:
         for index, line in enumerate(lines):
             if max_hits is not None and len(hit_spans) >= max_hits:

@@ -41,7 +41,11 @@ from .output import (
     ToolMessageCollector,
     report_tool_message,
 )
-from .text_matching import compile_search_pattern, search_file
+from .text_matching import (
+    DEFAULT_MAX_MATCH_LINE_SPAN,
+    compile_search_pattern,
+    search_file,
+)
 
 _logging_handler: logging.Handler | None = None
 
@@ -415,6 +419,17 @@ def _run() -> int:
     )
 
     parser.add_argument(
+        "--max-match-line-span",
+        type=int,
+        default=DEFAULT_MAX_MATCH_LINE_SPAN,
+        metavar="N",
+        help=(
+            "Maximum number of consecutive lines in a multiline regex search "
+            + f"window. Default: {DEFAULT_MAX_MATCH_LINE_SPAN}; must be positive."
+        ),
+    )
+
+    parser.add_argument(
         "--sort",
         type=parse_sort_spec,
         default="t",
@@ -504,6 +519,9 @@ def _run() -> int:
 
     if args.max_hits is not None and args.max_hits < 0:
         parser.error("Maximum hits must be non-negative")
+
+    if args.max_match_line_span < 1:
+        parser.error("Maximum match line span must be a positive integer")
 
     if args.ocr_min_text < 0:
         parser.error("OCR minimum text threshold must be non-negative")
@@ -775,6 +793,12 @@ def _run() -> int:
             return {}
         return {"max_hits": args.max_hits}
 
+    def search_match_line_span_options() -> dict[str, int]:
+        """Return a non-default multiline line-span limit for each document."""
+        if args.max_match_line_span == DEFAULT_MAX_MATCH_LINE_SPAN:
+            return {}
+        return {"max_match_line_span": args.max_match_line_span}
+
     # Search ordinary files first, updating progress after each completed file.
     for path in files_to_search:
         with tool_messages.capture(str(path)):
@@ -788,6 +812,7 @@ def _run() -> int:
                 args.matchlen,
                 **search_ocr_options(path),
                 **search_hit_options(),
+                **search_match_line_span_options(),
             )
         files_searched += 1
         show_search_progress(
@@ -860,6 +885,7 @@ def _run() -> int:
                                 link_path=link_path,
                                 **search_ocr_options(member_path),
                                 **search_hit_options(),
+                                **search_match_line_span_options(),
                             )
                         except Exception as exc:
                             report_tool_message(

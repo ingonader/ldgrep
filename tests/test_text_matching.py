@@ -391,6 +391,325 @@ def test_search_file_dot_does_not_match_newline(
     assert capsys.readouterr().out == ""
 
 
+@pytest.mark.parametrize(
+    ("lines", "expression", "span"),
+    [
+        (["a", "b", "c", "d"], r"b\nc", 3),
+        (["a", "b", "c", "d"], r"a\nb\nc", 3),
+        (["a", "b", "c", "d"], r"c\nd", 3),
+        (["a", "b", "c", "d", "e"], r"c\nd\ne", 3),
+    ],
+)
+def test_search_file_finds_multiline_matches_in_overlapping_windows(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+    lines: list[str],
+    expression: str,
+    span: int,
+) -> None:
+    monkeypatch.setattr(text_matching, "extract_text", lambda source: lines)
+
+    count = text_matching.search_file(
+        tmp_path / "fake.txt",
+        text_matching.compile_search_pattern(expression),
+        before=0,
+        after=0,
+        max_match_line_span=span,
+    )
+
+    assert count == 1
+    assert capsys.readouterr().out
+
+
+def test_search_file_deduplicates_matches_found_in_overlapping_windows(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    monkeypatch.setattr(
+        text_matching, "extract_text", lambda source: ["a", "b", "c", "d", "e"]
+    )
+
+    count = text_matching.search_file(
+        tmp_path / "fake.txt",
+        text_matching.compile_search_pattern(r"b\nc"),
+        before=0,
+        after=0,
+        max_match_line_span=3,
+    )
+
+    assert count == 1
+
+
+def test_iter_multiline_windows_includes_tail_windows_with_absolute_offsets() -> None:
+    lines = ["one", "two", "three", "four"]
+    text = "\n".join(lines)
+    line_starts = [0, 4, 8, 14]
+
+    assert list(
+        text_matching._iter_multiline_windows(text, lines, line_starts, 3)
+    ) == [
+        (0, "one\ntwo\nthree"),
+        (4, "two\nthree\nfour"),
+        (8, "three\nfour"),
+        (14, "four"),
+    ]
+
+
+def test_search_file_keeps_identical_multiline_matches_at_distinct_offsets(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    monkeypatch.setattr(
+        text_matching, "extract_text", lambda source: ["a", "b", "a", "b", "c"]
+    )
+
+    count = text_matching.search_file(
+        tmp_path / "fake.txt",
+        text_matching.compile_search_pattern(r"a\nb"),
+        before=0,
+        after=0,
+        max_match_line_span=3,
+    )
+
+    assert count == 2
+
+
+def test_search_file_reports_multiple_multiline_matches_in_one_window(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    monkeypatch.setattr(
+        text_matching, "extract_text", lambda source: ["a", "b", "a", "b", "c"]
+    )
+
+    count = text_matching.search_file(
+        tmp_path / "fake.txt",
+        text_matching.compile_search_pattern(r"a\nb"),
+        before=0,
+        after=0,
+        max_match_line_span=5,
+    )
+
+    assert count == 2
+
+
+def test_search_file_deduplicates_zero_length_matches_across_windows(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    monkeypatch.setattr(
+        text_matching, "extract_text", lambda source: ["x", "x", "x", "x"]
+    )
+
+    count = text_matching.search_file(
+        tmp_path / "fake.txt",
+        text_matching.compile_search_pattern(r"(?=\n)|(?=x)"),
+        before=0,
+        after=0,
+        max_match_line_span=2,
+    )
+
+    assert count == 7
+
+
+@pytest.mark.parametrize(
+    ("lines", "span", "expected_count"),
+    [
+        (["a", "a"], 3, 2),
+        (["a", "a", "a"], 3, 3),
+        (["a", "a", "a", "a"], 3, 5),
+        ([], 3, 0),
+    ],
+)
+def test_search_file_handles_multiline_document_lengths(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    lines: list[str],
+    span: int,
+    expected_count: int,
+) -> None:
+    monkeypatch.setattr(text_matching, "extract_text", lambda source: lines)
+
+    count = text_matching.search_file(
+        tmp_path / "fake.txt",
+        text_matching.compile_search_pattern(r"a\n|a"),
+        before=0,
+        after=0,
+        max_match_line_span=span,
+    )
+
+    assert count == expected_count
+
+
+def test_search_file_max_hits_counts_unique_multiline_matches(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    monkeypatch.setattr(
+        text_matching, "extract_text", lambda source: ["a", "b", "a", "b", "c"]
+    )
+
+    count = text_matching.search_file(
+        tmp_path / "fake.txt",
+        text_matching.compile_search_pattern(r"a\nb"),
+        before=0,
+        after=0,
+        max_hits=2,
+        max_match_line_span=3,
+    )
+
+    assert count == 2
+
+
+def test_search_file_window_matches_keep_document_relative_line_numbers(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+) -> None:
+    monkeypatch.setattr(
+        text_matching,
+        "extract_text",
+        lambda source: ["first", "second", "third", "fourth"],
+    )
+
+    count = text_matching.search_file(
+        tmp_path / "fake.txt",
+        text_matching.compile_search_pattern(r"third\nfourth"),
+        before=0,
+        after=0,
+        max_match_line_span=2,
+    )
+
+    assert count == 1
+    assert "3: third\n4: fourth\n" in capsys.readouterr().out
+
+
+def test_search_file_default_multiline_span_is_ten_lines(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    assert text_matching.DEFAULT_MAX_MATCH_LINE_SPAN == 10
+    lines = [str(index) for index in range(11)]
+    monkeypatch.setattr(text_matching, "extract_text", lambda source: lines)
+
+    count = text_matching.search_file(
+        tmp_path / "fake.txt",
+        text_matching.compile_search_pattern(r"0\n1\n2\n3\n4\n5\n6\n7\n8\n9"),
+        before=0,
+        after=0,
+    )
+
+    assert count == 1
+
+
+def test_search_file_rejects_matches_spanning_more_than_configured_lines(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    monkeypatch.setattr(
+        text_matching, "extract_text", lambda source: ["a", "b", "c", "d"]
+    )
+
+    count = text_matching.search_file(
+        tmp_path / "fake.txt",
+        text_matching.compile_search_pattern(r"a\nb\nc"),
+        before=0,
+        after=0,
+        max_match_line_span=2,
+    )
+
+    assert count == 0
+
+
+def test_search_file_multiline_window_search_respects_case_insensitivity(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    monkeypatch.setattr(
+        text_matching, "extract_text", lambda source: ["First", "SECOND", "third"]
+    )
+
+    count = text_matching.search_file(
+        tmp_path / "fake.txt",
+        text_matching.compile_search_pattern(r"first\nsecond", ignore_case=True),
+        before=0,
+        after=0,
+        max_match_line_span=2,
+    )
+
+    assert count == 1
+
+
+def test_search_file_fixed_multiline_pattern_works_across_windows(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    monkeypatch.setattr(
+        text_matching,
+        "extract_text",
+        lambda source: ["prefix", "first", "second", "suffix"],
+    )
+
+    count = text_matching.search_file(
+        tmp_path / "fake.txt",
+        text_matching.compile_search_pattern("first\nsecond", fixed=True),
+        before=0,
+        after=0,
+        max_match_line_span=2,
+    )
+
+    assert count == 1
+
+
+def test_search_file_multiline_window_search_uses_fuzzy_regex_engine(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    monkeypatch.setattr(
+        text_matching, "extract_text", lambda source: ["need", "le", "other"]
+    )
+
+    count = text_matching.search_file(
+        tmp_path / "fake.txt",
+        text_matching.compile_search_pattern("needle", fuzzy=1),
+        before=0,
+        after=0,
+        max_match_line_span=2,
+    )
+
+    assert count == 1
+
+
+def test_search_file_multiline_window_search_reproduces_greedy_regression(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    monkeypatch.setattr(
+        text_matching,
+        "extract_text",
+        lambda source: [
+            "prefix",
+            "ab",
+            "middle",
+            "middle",
+            "middle",
+            "ab",
+            "suffix",
+        ],
+    )
+
+    count = text_matching.search_file(
+        tmp_path / "fake.txt",
+        text_matching.compile_search_pattern(r"ab(.*\n.*){0,4}ab"),
+        before=0,
+        after=0,
+        max_match_line_span=5,
+    )
+
+    assert count == 1
+
+
 def test_search_file_formats_archive_member_link(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],

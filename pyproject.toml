@@ -34,6 +34,7 @@ build-backend = "uv_build"
 [dependency-groups]
 dev = [
     "ipykernel>=7.4.0",
+    "line-profiler>=5.1.0",
     "pytest>=8.3.5",
     "pytest-cov>=7.1.0",
 ]

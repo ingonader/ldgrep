@@ -75,6 +75,14 @@ def _prepare_cli(monkeypatch: pytest.MonkeyPatch, *args: str) -> None:
         ),
         (["needle", "input", "--max-hits", "-1"], "Maximum hits must be non-negative"),
         (
+            ["needle", "input", "--max-match-line-span", "0"],
+            "Maximum match line span must be a positive integer",
+        ),
+        (
+            ["needle", "input", "--max-match-line-span", "-1"],
+            "Maximum match line span must be a positive integer",
+        ),
+        (
             ["needle", "input", "--ocr-min-text", "-1"],
             "OCR minimum text threshold must be non-negative",
         ),
@@ -215,6 +223,40 @@ def test_run_uses_fuzzy_matching_for_content_pattern(
     assert ldgrep._run() == 0
 
     assert "<cut>" in capsys.readouterr().out
+
+
+def test_run_respects_custom_max_match_line_span(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "sample.txt"
+    path.write_text("a\nb\nc\n", encoding="utf-8")
+    _prepare_cli(
+        monkeypatch,
+        r"a\nb\nc",
+        str(path),
+        "--max-match-line-span",
+        "2",
+    )
+
+    assert ldgrep._run() == 1
+    assert "1: a" not in capsys.readouterr().out
+
+
+def test_run_help_describes_max_match_line_span(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    _prepare_cli(monkeypatch, "--help")
+
+    with pytest.raises(SystemExit) as exc_info:
+        ldgrep._run()
+
+    assert exc_info.value.code == 0
+    help_output = capsys.readouterr().out
+    assert "--max-match-line-span N" in help_output
+    assert "Default: 10" in help_output
 
 
 @pytest.mark.parametrize("fixed_option", ["--fixed", "-F"])
