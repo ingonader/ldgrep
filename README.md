@@ -28,7 +28,7 @@ in the content pattern. Fuzzy matching supports regular expressions, including
 alternatives and character classes. It can span line boundaries even when the
 pattern contains no `\n`; a newline in the extracted text counts as an
 insertion error. Omitting `--fuzzy` or setting it to `0` keeps exact
-standard-library regex matching.
+matching with the third-party `regex` package.
 Use `--fixed` (or `-F`) to treat the content pattern as literal text instead of
 a regular expression. In fixed mode, `\n` means a literal backslash followed
 by `n`; it does not represent a line break. To match across lines, include an

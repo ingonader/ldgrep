@@ -1,8 +1,8 @@
-import re
 from collections import Counter
 from pathlib import Path
 
 import pytest
+import regex
 
 from ldgrep import file_discovery
 from ldgrep.regex_utils import (
@@ -25,7 +25,7 @@ def test_default_exclusions_match_directory_segments() -> None:
     assert is_excluded_directory_path("src/.git/hooks", patterns)
     assert is_excluded_directory_path("renv/library/R", patterns)
     assert not is_excluded_directory_path("src/targeted", patterns)
-    assert is_excluded_directory_path("renv", [re.compile(r"^renv$")])
+    assert is_excluded_directory_path("renv", [regex.compile(r"^renv$")])
 
 
 def test_compile_exclude_patterns_supports_default_modifiers() -> None:
@@ -124,10 +124,10 @@ def test_get_allowed_extensions_can_select_extensionless_files() -> None:
 
 
 def test_get_allowed_extensions_rejects_invalid_regular_expressions() -> None:
-    with pytest.raises(re.error):
+    with pytest.raises(regex.error):
         file_discovery.get_allowed_extensions("[")
 
-    with pytest.raises(re.error):
+    with pytest.raises(regex.error):
         file_discovery.get_allowed_extensions("^[")
 
 
@@ -182,7 +182,7 @@ def test_collect_files_excludes_matching_directories_and_prunes_them(
     excluded_paths: set[str] = set()
     found = file_discovery.collect_files(
         [str(tmp_path)],
-        exclude_patterns=[re.compile(r"/renv/library/")],
+        exclude_patterns=[regex.compile(r"/renv/library/")],
         excluded_paths=excluded_paths,
     )
 
@@ -203,7 +203,7 @@ def test_collect_files_excludes_a_matching_search_root(
     assert (
         file_discovery.collect_files(
             [str(excluded_root)],
-            exclude_patterns=[re.compile("venv")],
+            exclude_patterns=[regex.compile("venv")],
         )
         == []
     )
@@ -220,7 +220,7 @@ def test_collect_files_excludes_explicit_files_in_matching_directories(
     assert (
         file_discovery.collect_files(
             [str(excluded)],
-            exclude_patterns=[re.compile("renv")],
+            exclude_patterns=[regex.compile("renv")],
         )
         == []
     )
@@ -239,7 +239,7 @@ def test_collect_files_includes_only_matching_directory_paths(
 
     found = file_discovery.collect_files(
         [str(tmp_path)],
-        pathname_patterns=[re.compile(r"(^|/)target(/|$)")],
+        pathname_patterns=[regex.compile(r"(^|/)target(/|$)")],
     )
 
     assert found == [included.resolve()]
@@ -262,7 +262,7 @@ def test_collect_files_recursively_filters_and_sorts(
 
     found = file_discovery.collect_files(
         [str(tmp_path)],
-        filename_pattern=re.compile(r"^(?!draft)"),
+        filename_pattern=regex.compile(r"^(?!draft)"),
     )
 
     assert found == [paths[1].resolve(), paths[0].resolve()]

@@ -3,12 +3,13 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 import logging
-import re
 import shutil
 import sys
 from pathlib import Path
 from types import ModuleType
 import warnings
+
+import regex
 
 OCR_LOG_LEVEL = 5
 logging.addLevelName(OCR_LOG_LEVEL, "OCR")
@@ -191,7 +192,7 @@ def capture_pymupdf_diagnostics(pymupdf: ModuleType) -> Iterator[None]:
 
     def report_warning(message: str) -> None:
         nonlocal pending_warning
-        repetition = re.fullmatch(r"\.\.\. repeated (\d+) times\.\.\.", message)
+        repetition = regex.fullmatch(r"\.\.\. repeated (\d+) times\.\.\.", message)
         if repetition and pending_warning is not None:
             count = int(repetition.group(1))
             if count > 0:

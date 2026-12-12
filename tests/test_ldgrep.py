@@ -2,7 +2,6 @@ import argparse
 from collections import Counter
 from io import BytesIO
 import logging
-import re
 import warnings
 import tarfile
 import zipfile
@@ -10,6 +9,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+import regex
 
 from ldgrep import ldgrep
 from ldgrep import text_extraction
@@ -110,18 +110,18 @@ def test_run_searches_ordinary_files_with_parsed_options(
 ) -> None:
     first = tmp_path / "first.md"
     second = tmp_path / "second.md"
-    calls: list[tuple[Path, re.Pattern[str], int, int, str, str, int | None]] = []
+    calls: list[tuple[Path, regex.Pattern[str], int, int, str, str, int | None]] = []
     collection: dict[str, object] = {}
 
     def collect_files(
         paths: list[str],
         formats: str | None,
-        filename_pattern: re.Pattern[str] | None,
+        filename_pattern: regex.Pattern[str] | None,
         sort_spec: str,
-        exclude_patterns: list[re.Pattern[str]],
+        exclude_patterns: list[regex.Pattern[str]],
         excluded_paths: set[str],
         excluded_path_patterns: dict[str, str],
-        pathname_patterns: list[re.Pattern[str]],
+        pathname_patterns: list[regex.Pattern[str]],
         excluded_archive_formats: Counter[str],
     ) -> list[Path]:
         collection.update(
@@ -139,7 +139,7 @@ def test_run_searches_ordinary_files_with_parsed_options(
 
     def search_file(
         path: Path,
-        pattern: re.Pattern[str],
+        pattern: regex.Pattern[str],
         before: int,
         after: int,
         red: str,
@@ -186,17 +186,17 @@ def test_run_searches_ordinary_files_with_parsed_options(
     exclude_patterns = collection["exclude_patterns"]
     assert isinstance(exclude_patterns, list)
     assert [pattern.pattern for pattern in exclude_patterns] == ["renv", "venv"]
-    assert all(pattern.flags & re.IGNORECASE for pattern in exclude_patterns)
+    assert all(pattern.flags & regex.IGNORECASE for pattern in exclude_patterns)
     pathname_patterns = collection["pathname_patterns"]
     assert isinstance(pathname_patterns, list)
     assert [pattern.pattern for pattern in pathname_patterns] == ["target", "docs"]
     filename_pattern = collection["filename_pattern"]
-    assert isinstance(filename_pattern, re.Pattern)
+    assert isinstance(filename_pattern, regex.Pattern)
     assert filename_pattern.pattern == "report"
-    assert filename_pattern.flags & re.IGNORECASE
+    assert filename_pattern.flags & regex.IGNORECASE
     assert [call[0] for call in calls] == [first, second]
     assert all(call[1].pattern == "Needle" for call in calls)
-    assert all(call[1].flags & re.IGNORECASE for call in calls)
+    assert all(call[1].flags & regex.IGNORECASE for call in calls)
     assert all(call[2:] == (3, 3, "<", ">", 8) for call in calls)
     captured = capsys.readouterr()
     assert "Searching 2 files... (not searching archives)" in captured.out
@@ -840,7 +840,7 @@ def test_run_searches_matching_archive_members(
 
     def search_file(
         path: Path,
-        pattern: re.Pattern[str],
+        pattern: regex.Pattern[str],
         before: int,
         after: int,
         red: str,
@@ -898,7 +898,7 @@ def test_run_searches_zstandard_tar_archive(
 
     def search_file(
         path: Path,
-        pattern: re.Pattern[str],
+        pattern: regex.Pattern[str],
         before: int,
         after: int,
         red: str,
@@ -943,7 +943,7 @@ def test_run_searches_nested_zstandard_tar_archive(
 
     def search_file(
         path: Path,
-        pattern: re.Pattern[str],
+        pattern: regex.Pattern[str],
         before: int,
         after: int,
         red: str,

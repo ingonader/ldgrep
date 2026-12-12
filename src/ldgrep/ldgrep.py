@@ -2,7 +2,6 @@
 
 import argparse
 import textwrap
-import re
 import regex
 import sys
 from collections import Counter, deque
@@ -519,37 +518,37 @@ def _run() -> int:
             fuzzy=args.fuzzy,
             fixed=args.fixed,
         )
-    except (re.error, regex.error) as exc:
+    except regex.error as exc:
         parser.error(f"Invalid regular expression: {exc}")
 
     filename_pattern = None
     if args.filename is not None:
         try:
             filename_pattern = compile_pattern(
-                args.filename, re.IGNORECASE if args.ignore_case else 0
+                args.filename, regex.IGNORECASE if args.ignore_case else 0
             )
-        except re.error as exc:
+        except regex.error as exc:
             parser.error(f"Invalid filename regular expression: {exc}")
 
     try:
         allowed_extensions = get_allowed_extensions(args.ext)
-    except re.error as exc:
+    except regex.error as exc:
         parser.error(f"Invalid extension regular expression: {exc}")
 
     try:
         exclude_patterns = compile_exclude_patterns(
             args.exclude,
-            re.IGNORECASE if args.ignore_case else 0,
+            regex.IGNORECASE if args.ignore_case else 0,
         )
-    except re.error as exc:
+    except regex.error as exc:
         parser.error(f"Invalid directory exclusion regular expression: {exc}")
 
     try:
         pathname_patterns = compile_pathname_patterns(
             args.pathname,
-            re.IGNORECASE if args.ignore_case else 0,
+            regex.IGNORECASE if args.ignore_case else 0,
         )
-    except re.error as exc:
+    except regex.error as exc:
         parser.error(f"Invalid pathname inclusion regular expression: {exc}")
 
     excluded_paths: set[str] = set()
@@ -635,7 +634,7 @@ def _run() -> int:
                 member_extension = Path(member_name).suffix.lower()
                 member_path_included = is_searchable_archive_member(
                     member_name,
-                    [compile_pattern(re.escape(member_extension), 0)],
+                    [compile_pattern(regex.escape(member_extension), 0)],
                     None,
                     exclude_patterns=exclude_patterns,
                     excluded_paths=excluded_paths,

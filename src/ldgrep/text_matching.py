@@ -1,5 +1,4 @@
 import logging
-import re
 import sys
 from bisect import bisect_right
 from pathlib import Path
@@ -52,7 +51,7 @@ def compile_search_pattern(
     ignore_case: bool = False,
     fuzzy: int = 0,
     fixed: bool = False,
-) -> re.Pattern[str] | regex.Pattern[str]:
+) -> regex.Pattern[str]:
     """Compile a search pattern with multiline and optional fuzzy matching.
 
     Args:
@@ -63,14 +62,14 @@ def compile_search_pattern(
 
     Returns:
         The compiled pattern. Fuzzy patterns use the ``regex`` module and
-        newline-containing expressions enable ``re.MULTILINE``.
+        newline-containing expressions enable ``regex.MULTILINE``.
     """
-    flags = re.IGNORECASE if ignore_case else 0
+    flags = regex.IGNORECASE if ignore_case else 0
     if fixed:
-        pattern = re.escape(pattern)
+        pattern = regex.escape(pattern)
 
     if _contains_newline(pattern):
-        flags |= re.MULTILINE
+        flags |= regex.MULTILINE
 
     return compile_pattern(pattern, flags, fuzzy=fuzzy)
 
@@ -102,7 +101,7 @@ def merge_ranges(
 
 def truncate_match_line(
     line: str,
-    pattern: re.Pattern[str] | regex.Pattern[str],
+    pattern: regex.Pattern[str],
     matchlen: int,
     red: str,
     reset: str,
@@ -213,7 +212,7 @@ def truncate_context_line(line: str, matchlen: int) -> str:
 
 def search_file(
     path: Path,
-    pattern: re.Pattern[str] | regex.Pattern[str],
+    pattern: regex.Pattern[str],
     before: int,
     after: int,
     red: str = "",

@@ -1,8 +1,8 @@
-import re
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+import regex
 
 from ldgrep import output, regex_utils, text_matching
 
@@ -31,7 +31,7 @@ def test_compile_search_pattern_selects_multiline_mode(
 ) -> None:
     pattern = text_matching.compile_search_pattern(expression)
 
-    assert bool(pattern.flags & re.MULTILINE) is multiline
+    assert bool(pattern.flags & regex.MULTILINE) is multiline
 
 
 def test_compile_search_pattern_escapes_fixed_pattern() -> None:
@@ -76,8 +76,8 @@ def test_compile_search_pattern_fuzzy_preserves_flags_and_explicit_newlines() ->
     )
 
     assert pattern.fullmatch("FIRST\nsecond") is not None
-    assert pattern.flags & re.IGNORECASE
-    assert pattern.flags & re.MULTILINE
+    assert pattern.flags & regex.IGNORECASE
+    assert pattern.flags & regex.MULTILINE
 
 
 def test_compile_search_pattern_counts_inserted_newline_as_fuzzy_error() -> None:
@@ -88,12 +88,12 @@ def test_compile_search_pattern_counts_inserted_newline_as_fuzzy_error() -> None
     assert match.fuzzy_counts == (0, 1, 0)
 
 
-def test_compile_pattern_uses_standard_regex_when_fuzzy_is_zero() -> None:
+def test_compile_pattern_uses_regex_package_when_fuzzy_is_zero() -> None:
     default_pattern = regex_utils.compile_pattern("cat", 0)
     zero_pattern = regex_utils.compile_pattern("cat", 0, fuzzy=0)
 
-    assert isinstance(default_pattern, re.Pattern)
-    assert isinstance(zero_pattern, re.Pattern)
+    assert isinstance(default_pattern, regex.Pattern)
+    assert isinstance(zero_pattern, regex.Pattern)
     assert default_pattern.fullmatch("cut") is None
     assert zero_pattern.fullmatch("cut") is None
 
@@ -116,7 +116,7 @@ def test_truncate_match_line_shows_centered_excerpts() -> None:
     line = "0123456789abcdefghij"
 
     assert (
-        text_matching.truncate_match_line(line, re.compile(r"34|ef"), 6, "", "")
+        text_matching.truncate_match_line(line, regex.compile(r"34|ef"), 6, "", "")
         == "...123456...cdefgh..."
     )
 
@@ -124,14 +124,14 @@ def test_truncate_match_line_shows_centered_excerpts() -> None:
 def test_truncate_match_line_keeps_long_matches_and_highlights() -> None:
     assert (
         text_matching.truncate_match_line(
-            "0123456789abcdefghij", re.compile("3456789"), 4, "<", ">"
+            "0123456789abcdefghij", regex.compile("3456789"), 4, "<", ">"
         )
         == "...<3456789>..."
     )
 
     assert (
         text_matching.truncate_match_line(
-            "one hit two hit", re.compile("hit"), 20, "<", ">"
+            "one hit two hit", regex.compile("hit"), 20, "<", ">"
         )
         == "one <hit> two <hit>"
     )
@@ -140,7 +140,7 @@ def test_truncate_match_line_keeps_long_matches_and_highlights() -> None:
 def test_truncate_match_line_returns_empty_when_no_match() -> None:
     assert (
         text_matching.truncate_match_line(
-            "nothing here", re.compile("missing"), 5, "", ""
+            "nothing here", regex.compile("missing"), 5, "", ""
         )
         == "..."
     )
@@ -176,7 +176,7 @@ def test_search_file_prints_matches_and_merged_context(
         ],
     )
 
-    count = text_matching.search_file(path, re.compile("needle"), before=1, after=1)
+    count = text_matching.search_file(path, regex.compile("needle"), before=1, after=1)
 
     captured = capsys.readouterr()
     assert count == 2
@@ -214,7 +214,7 @@ def test_search_file_limits_regex_hits_without_limiting_context(
 
     count = text_matching.search_file(
         path,
-        re.compile("needle"),
+        regex.compile("needle"),
         before=1,
         after=1,
         max_hits=1,
@@ -248,7 +248,7 @@ def test_search_file_max_hits_counts_occurrences_on_one_line(
 
     count = text_matching.search_file(
         path,
-        re.compile("needle"),
+        regex.compile("needle"),
         before=0,
         after=1,
         red="<",
@@ -274,7 +274,7 @@ def test_search_file_with_zero_max_hits_does_not_extract(
     assert (
         text_matching.search_file(
             tmp_path / "fake.txt",
-            re.compile("needle"),
+            regex.compile("needle"),
             before=0,
             after=0,
             max_hits=0,
@@ -402,7 +402,7 @@ def test_search_file_formats_archive_member_link(
 
     count = text_matching.search_file(
         path,
-        re.compile("match"),
+        regex.compile("match"),
         before=0,
         after=0,
         red="<",
@@ -429,7 +429,7 @@ def test_search_file_without_matches_prints_nothing(
 
     assert (
         text_matching.search_file(
-            tmp_path / "fake.txt", re.compile("missing"), before=0, after=0
+            tmp_path / "fake.txt", regex.compile("missing"), before=0, after=0
         )
         == 0
     )
@@ -447,7 +447,7 @@ def test_search_file_reports_extraction_error(
     monkeypatch.setattr(text_matching, "extract_text", fail_extraction)
     path = tmp_path / "fake.txt"
 
-    assert text_matching.search_file(path, re.compile("needle"), before=0, after=0) == 0
+    assert text_matching.search_file(path, regex.compile("needle"), before=0, after=0) == 0
     captured = capsys.readouterr()
     assert captured.out == ""
     assert f"Warning: cannot read {path}: fake read failure" in captured.err

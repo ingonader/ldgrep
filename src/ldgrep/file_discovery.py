@@ -1,8 +1,9 @@
 from collections import Counter
 import os
-import re
 import sys
 from pathlib import Path
+
+import regex
 
 from .archive_handling import ARCHIVE_SUFFIXES, archive_suffix
 from .output import print_error, progress_enabled
@@ -91,7 +92,7 @@ def _expand_image_extension_aliases(extension_spec: str | None) -> str | None:
 
 def get_allowed_extensions(
     extension_spec: str | None,
-) -> list[re.Pattern[str]]:
+) -> list[regex.Pattern[str]]:
     """Compile extension patterns, including default modifiers.
 
     Args:
@@ -109,7 +110,7 @@ def get_allowed_extensions(
     extension_spec = _expand_image_extension_aliases(extension_spec)
     modifier, extension_patterns = parse_regex_spec(
         extension_spec,
-        re.IGNORECASE,
+        regex.IGNORECASE,
         empty_pattern=r"^$",
     )
     if extension_spec is not None and modifier is None:
@@ -121,7 +122,7 @@ def get_allowed_extensions(
             extension, extension_patterns
         ):
             allowed_extensions.append(
-                compile_pattern(re.escape(extension), re.IGNORECASE)
+                compile_pattern(regex.escape(extension), regex.IGNORECASE)
             )
     if modifier != "^":
         allowed_extensions.extend(extension_patterns)
@@ -161,12 +162,12 @@ def _literal_archive_suffixes(extension_spec: str | None) -> set[str]:
 def collect_files(
     inputs: list[str],
     formats: str | None = None,
-    filename_pattern: re.Pattern[str] | None = None,
+    filename_pattern: regex.Pattern[str] | None = None,
     sort_spec: str = "t",
-    exclude_patterns: list[re.Pattern[str]] | None = None,
+    exclude_patterns: list[regex.Pattern[str]] | None = None,
     excluded_paths: set[str] | None = None,
     excluded_path_patterns: dict[str, str] | None = None,
-    pathname_patterns: list[re.Pattern[str]] | None = None,
+    pathname_patterns: list[regex.Pattern[str]] | None = None,
     excluded_archive_formats: Counter[str] | None = None,
 ) -> list[Path]:
     """Find unique files matching extension, name, and directory filters.

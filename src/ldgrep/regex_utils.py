@@ -1,6 +1,4 @@
-import re
 from pathlib import PurePosixPath
-from typing import overload
 
 import regex
 
@@ -29,19 +27,9 @@ DEFAULT_EXCLUDE_DIRS = (
 DEFAULT_EXCLUDE_DIRS_SPEC = ",".join(DEFAULT_EXCLUDE_DIRS)
 
 
-@overload
-def compile_pattern(pattern: str, flags: int) -> re.Pattern[str]: ...
-
-
-@overload
-def compile_pattern(
-    pattern: str, flags: int, *, fuzzy: int
-) -> re.Pattern[str] | regex.Pattern[str]: ...
-
-
 def compile_pattern(
     pattern: str, flags: int, *, fuzzy: int = 0
-) -> re.Pattern[str] | regex.Pattern[str]:
+) -> regex.Pattern[str]:
     """Compile a regular expression, optionally allowing fuzzy edits.
 
     Args:
@@ -50,16 +38,15 @@ def compile_pattern(
         fuzzy: Maximum insertions, deletions, and substitutions allowed.
 
     Returns:
-        A compiled standard-library or fuzzy regular expression.
+        A compiled regular expression.
 
     Raises:
-        re.error: If a standard regular expression is invalid.
-        regex.error: If a fuzzy regular expression is invalid.
+        regex.error: If the regular expression is invalid.
     """
     if fuzzy < 0:
         raise ValueError("fuzzy must be non-negative")
     if fuzzy == 0:
-        return re.compile(pattern, flags)
+        return regex.compile(pattern, flags)
 
     fuzzy_pattern = f"(?:{pattern}){{e<={fuzzy}}}"
     return regex.compile(
@@ -73,7 +60,7 @@ def compile_regex_list(
     flags: int = 0,
     *,
     empty_pattern: str | None = None,
-) -> list[re.Pattern[str]]:
+) -> list[regex.Pattern[str]]:
     """Compile comma-separated regular expressions into a list of patterns.
 
     Empty entries are ignored unless ``empty_pattern`` is provided, in which
@@ -81,7 +68,7 @@ def compile_regex_list(
 
     Args:
         value: Comma-separated regular expressions to compile.
-        flags: Flags passed to :func:`re.compile` for each expression.
+        flags: Flags passed to :func:`regex.compile` for each expression.
         empty_pattern: Expression to use for empty entries. If ``None``,
             empty entries are skipped.
 
@@ -89,7 +76,7 @@ def compile_regex_list(
         Compiled regular expression patterns, in input order.
 
     Raises:
-        re.error: If any expression is invalid.
+        regex.error: If any expression is invalid.
     """
     patterns = []
     for expression in value.split(","):
@@ -107,7 +94,7 @@ def parse_regex_spec(
     flags: int = 0,
     *,
     empty_pattern: str | None = None,
-) -> tuple[str | None, list[re.Pattern[str]]]:
+) -> tuple[str | None, list[regex.Pattern[str]]]:
     """Parse and compile a comma-separated regex specification.
 
     A leading ``+`` or ``^`` is removed and returned as the modifier. Callers
@@ -115,7 +102,7 @@ def parse_regex_spec(
 
     Args:
         value: Comma-separated regular expressions, or ``None``.
-        flags: Flags passed to :func:`re.compile`.
+        flags: Flags passed to :func:`regex.compile`.
         empty_pattern: Pattern used for empty entries. Empty entries are
             ignored when this is ``None`` or when ``value`` uses ``^``.
 
@@ -124,7 +111,7 @@ def parse_regex_spec(
         If ``value`` is ``None``, returns ``(None, [])``.
 
     Raises:
-        re.error: If any expression is invalid.
+        regex.error: If any expression is invalid.
     """
     if value is None:
         return None, []
@@ -143,7 +130,7 @@ def parse_regex_spec(
 def compile_exclude_patterns(
     value: str | None,
     flags: int = 0,
-) -> list[re.Pattern[str]]:
+) -> list[regex.Pattern[str]]:
     """Compile directory exclusions with optional default-set modifiers.
 
     Args:
@@ -151,13 +138,13 @@ def compile_exclude_patterns(
             defaults. Without a prefix, the supplied patterns replace the
             defaults; ``+`` adds patterns to them, and ``^`` removes matching
             defaults.
-        flags: Flags passed to :func:`re.compile`.
+        flags: Flags passed to :func:`regex.compile`.
 
     Returns:
         Compiled directory-exclusion patterns.
 
     Raises:
-        re.error: If any supplied expression is invalid.
+        regex.error: If any supplied expression is invalid.
     """
     modifier, patterns = parse_regex_spec(value, flags)
     if value is None:
@@ -179,20 +166,20 @@ def compile_exclude_patterns(
 def compile_pathname_patterns(
     value: str | None,
     flags: int = 0,
-) -> list[re.Pattern[str]]:
+) -> list[regex.Pattern[str]]:
     """Compile comma-separated pathname inclusion expressions.
 
     Args:
         value: Comma-separated relative-directory regular expressions, or
             ``None`` to include all paths.
-        flags: Flags passed to :func:`re.compile`.
+        flags: Flags passed to :func:`regex.compile`.
 
     Returns:
         Compiled pathname-inclusion patterns. There are no defaults or
         default-set modifiers.
 
     Raises:
-        re.error: If any supplied expression is invalid.
+        regex.error: If any supplied expression is invalid.
     """
     if value is None:
         return []
@@ -201,8 +188,8 @@ def compile_pathname_patterns(
 
 def find_directory_match(
     relative_path: str | PurePosixPath,
-    patterns: list[re.Pattern[str]],
-) -> tuple[PurePosixPath, re.Pattern[str]] | None:
+    patterns: list[regex.Pattern[str]],
+) -> tuple[PurePosixPath, regex.Pattern[str]] | None:
     """Find the first relative directory prefix matching a pattern.
 
     Each directory prefix is checked in plain, trailing-slash, and
@@ -228,7 +215,7 @@ def find_directory_match(
 
 def is_included_directory_path(
     relative_path: str | PurePosixPath,
-    pathname_patterns: list[re.Pattern[str]],
+    pathname_patterns: list[regex.Pattern[str]],
 ) -> bool:
     """Return whether a relative directory path is included.
 
@@ -241,7 +228,7 @@ def is_included_directory_path(
 
 def is_excluded_directory_path(
     relative_path: str | PurePosixPath,
-    exclude_patterns: list[re.Pattern[str]],
+    exclude_patterns: list[regex.Pattern[str]],
 ) -> bool:
     """Check whether any directory in a relative path matches an exclusion.
 
@@ -261,7 +248,7 @@ def is_excluded_directory_path(
 
 def find_excluded_directory_path(
     relative_path: str | PurePosixPath,
-    exclude_patterns: list[re.Pattern[str]],
+    exclude_patterns: list[regex.Pattern[str]],
 ) -> PurePosixPath | None:
     """Return the first directory prefix matching an exclusion pattern.
 
@@ -278,8 +265,8 @@ def find_excluded_directory_path(
 
 def find_excluded_directory_match(
     relative_path: str | PurePosixPath,
-    exclude_patterns: list[re.Pattern[str]],
-) -> tuple[PurePosixPath, re.Pattern[str]] | None:
+    exclude_patterns: list[regex.Pattern[str]],
+) -> tuple[PurePosixPath, regex.Pattern[str]] | None:
     """Find the first directory prefix and exclusion pattern that match.
 
     Each directory prefix is checked in its plain, trailing-slash, and

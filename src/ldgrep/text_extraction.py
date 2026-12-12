@@ -4,7 +4,6 @@ from contextvars import ContextVar
 from dataclasses import dataclass
 import logging
 from pathlib import Path
-import re
 import shutil
 import subprocess
 import string
@@ -12,6 +11,8 @@ import tempfile
 from urllib.parse import unquote, urlsplit
 import zipfile
 import xml.etree.ElementTree as ET
+
+import regex
 
 from .file_discovery import SUPPORTED_IMAGE_EXTENSIONS
 from .output import OCR_LOG_LEVEL, capture_pymupdf_diagnostics
@@ -647,8 +648,8 @@ def _extract_ooxml_comments(archive: zipfile.ZipFile) -> list[str]:
         for name in archive.namelist()
         if name.endswith(".xml")
         and (
-            re.fullmatch(r"word/comments[^/]*\.xml", name)
-            or re.fullmatch(r"xl/comments[^/]*\.xml", name)
+            regex.fullmatch(r"word/comments[^/]*\.xml", name)
+            or regex.fullmatch(r"xl/comments[^/]*\.xml", name)
             or name.startswith("ppt/comments/")
             or name.startswith("xl/threadedComments/")
         )
@@ -1177,7 +1178,7 @@ def extract_docx_text(
         part_names = [
             name
             for name in archive.namelist()
-            if re.fullmatch(
+            if regex.fullmatch(
                 r"word/(?:document|header\d*|footer\d*|footnotes|endnotes|comments)\.xml",
                 name,
             )

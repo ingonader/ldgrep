@@ -2,7 +2,6 @@ import bz2
 import gzip
 import lzma
 import os
-import re
 import shutil
 import sys
 import tarfile
@@ -11,6 +10,8 @@ import zipfile
 from contextlib import contextmanager
 from pathlib import Path, PurePosixPath
 from typing import BinaryIO, Iterator
+
+import regex
 
 from .output import progress_enabled
 from .regex_utils import (
@@ -85,7 +86,7 @@ def sort_paths(paths: set[Path], sort_spec: str) -> list[Path]:
 
 def is_allowed_extension(
     suffix: str,
-    allowed_extensions: list[re.Pattern[str]],
+    allowed_extensions: list[regex.Pattern[str]],
 ) -> bool:
     """Return whether a file suffix matches any selected extension pattern."""
     extension = suffix[1:] if suffix.startswith(".") else suffix
@@ -155,10 +156,10 @@ def _open_tar_archive(path: Path) -> Iterator[tarfile.TarFile]:
 
 def _iter_archive_candidates(
     path: Path,
-    exclude_patterns: list[re.Pattern[str]],
+    exclude_patterns: list[regex.Pattern[str]],
     excluded_paths: set[str] | None = None,
     excluded_path_patterns: dict[str, str] | None = None,
-    pathname_patterns: list[re.Pattern[str]] | None = None,
+    pathname_patterns: list[regex.Pattern[str]] | None = None,
 ) -> Iterator[Path]:
     """Yield files at a path or recursively beneath a directory.
 
@@ -248,12 +249,12 @@ def _iter_archive_candidates(
 
 def collect_archives(
     inputs: list[str],
-    filename_pattern: re.Pattern[str] | None = None,
+    filename_pattern: regex.Pattern[str] | None = None,
     sort_spec: str = "t",
-    exclude_patterns: list[re.Pattern[str]] | None = None,
+    exclude_patterns: list[regex.Pattern[str]] | None = None,
     excluded_paths: set[str] | None = None,
     excluded_path_patterns: dict[str, str] | None = None,
-    pathname_patterns: list[re.Pattern[str]] | None = None,
+    pathname_patterns: list[regex.Pattern[str]] | None = None,
 ) -> list[Path]:
     """Find supported archives at the given paths, independently of documents.
 
@@ -437,14 +438,14 @@ def copy_archive_member(
 
 def is_searchable_archive_member(
     member_name: str,
-    allowed_extensions: list[re.Pattern[str]],
-    filename_pattern: re.Pattern[str] | None,
+    allowed_extensions: list[regex.Pattern[str]],
+    filename_pattern: regex.Pattern[str] | None,
     compressed_stream: bool = False,
-    exclude_patterns: list[re.Pattern[str]] | None = None,
+    exclude_patterns: list[regex.Pattern[str]] | None = None,
     excluded_paths: set[str] | None = None,
     archive_path: Path | None = None,
     excluded_path_patterns: dict[str, str] | None = None,
-    pathname_patterns: list[re.Pattern[str]] | None = None,
+    pathname_patterns: list[regex.Pattern[str]] | None = None,
     archive_display_path: str | None = None,
 ) -> bool:
     """Check whether an archive member passes its search filters.

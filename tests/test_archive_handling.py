@@ -2,11 +2,11 @@ import bz2
 import gzip
 import lzma
 import os
-import re
 from io import BytesIO
 from pathlib import Path
 
 import pytest
+import regex
 
 from ldgrep import archive_handling
 
@@ -88,7 +88,7 @@ def test_sort_paths_by_modification_time(tmp_path: Path) -> None:
 def test_is_allowed_extension(suffix: str, expected: bool) -> None:
     assert (
         archive_handling.is_allowed_extension(
-            suffix, [re.compile(r"md"), re.compile(r"\.txt")]
+            suffix, [regex.compile(r"md"), regex.compile(r"\.txt")]
         )
         is expected
     )
@@ -98,7 +98,7 @@ def test_collect_archives_finds_supported_archives_and_filters_stems(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     archives = archive_handling.collect_archives(
-        [str(DATA_DIR)], filename_pattern=re.compile("^Archive$")
+        [str(DATA_DIR)], filename_pattern=regex.compile("^Archive$")
     )
 
     assert {path.name for path in archives} == {
@@ -154,7 +154,7 @@ def test_collect_archives_excludes_matching_directories_and_prunes_them(
     excluded_paths: set[str] = set()
     found = archive_handling.collect_archives(
         [str(tmp_path)],
-        exclude_patterns=[re.compile(r"/node_modules/")],
+        exclude_patterns=[regex.compile(r"/node_modules/")],
         excluded_paths=excluded_paths,
     )
 
@@ -241,31 +241,31 @@ def test_compressed_stream_lists_and_copies_sample_content(
 @pytest.mark.parametrize(
     ("member_name", "allowed", "filename_pattern", "compressed", "expected"),
     [
-        ("folder/moby-dick.md", [re.compile(r"\.md")], None, False, True),
-        ("folder/moby-dick.MD", [re.compile(r"\.md")], None, False, True),
-        ("folder/moby-dick.md", [re.compile(r"\.txt")], None, False, False),
+        ("folder/moby-dick.md", [regex.compile(r"\.md")], None, False, True),
+        ("folder/moby-dick.MD", [regex.compile(r"\.md")], None, False, True),
+        ("folder/moby-dick.md", [regex.compile(r"\.txt")], None, False, False),
         (
             "folder/moby-dick.md",
-            [re.compile(r"\.md")],
-            re.compile("moby"),
+            [regex.compile(r"\.md")],
+            regex.compile("moby"),
             False,
             True,
         ),
         (
             "folder/moby-dick.md",
-            [re.compile(r"\.md")],
-            re.compile("mariner"),
+            [regex.compile(r"\.md")],
+            regex.compile("mariner"),
             False,
             False,
         ),
-        ("moby-dick", [re.compile(r"\.txt")], None, True, True),
-        ("moby-dick", [re.compile(r"\.md")], None, True, False),
+        ("moby-dick", [regex.compile(r"\.txt")], None, True, True),
+        ("moby-dick", [regex.compile(r"\.md")], None, True, False),
     ],
 )
 def test_is_searchable_archive_member(
     member_name: str,
-    allowed: list[re.Pattern[str]],
-    filename_pattern: re.Pattern[str] | None,
+    allowed: list[regex.Pattern[str]],
+    filename_pattern: regex.Pattern[str] | None,
     compressed: bool,
     expected: bool,
 ) -> None:
@@ -290,12 +290,12 @@ def test_is_searchable_archive_member(
 def test_is_searchable_archive_member_excludes_directories(
     member_name: str, ignore_case: bool, expected: bool
 ) -> None:
-    flags = re.IGNORECASE if ignore_case else 0
-    exclude_patterns = [re.compile(r"/renv/library/", flags)]
+    flags = regex.IGNORECASE if ignore_case else 0
+    exclude_patterns = [regex.compile(r"/renv/library/", flags)]
 
     assert archive_handling.is_searchable_archive_member(
         member_name,
-        [re.compile(r"\.md")],
+        [regex.compile(r"\.md")],
         None,
         exclude_patterns=exclude_patterns,
     ) is expected
@@ -307,9 +307,9 @@ def test_is_searchable_archive_member_records_excluded_directory() -> None:
 
     assert not archive_handling.is_searchable_archive_member(
         "renv/library/moby-dick.md",
-        [re.compile(r"\.md")],
+        [regex.compile(r"\.md")],
         None,
-        exclude_patterns=[re.compile(r"/renv/library/")],
+        exclude_patterns=[regex.compile(r"/renv/library/")],
         excluded_paths=excluded_paths,
         archive_path=Path("Archive.zip"),
         excluded_path_patterns=excluded_path_patterns,
@@ -324,13 +324,13 @@ def test_is_searchable_archive_member_records_excluded_directory() -> None:
 def test_is_searchable_archive_member_includes_only_matching_directory() -> None:
     assert archive_handling.is_searchable_archive_member(
         "target/nested/moby-dick.md",
-        [re.compile(r"\.md")],
+        [regex.compile(r"\.md")],
         None,
-        pathname_patterns=[re.compile(r"target")],
+        pathname_patterns=[regex.compile(r"target")],
     )
     assert not archive_handling.is_searchable_archive_member(
         "source/nested/moby-dick.md",
-        [re.compile(r"\.md")],
+        [regex.compile(r"\.md")],
         None,
-        pathname_patterns=[re.compile(r"target")],
+        pathname_patterns=[regex.compile(r"target")],
     )
