@@ -3,6 +3,7 @@ from collections import Counter
 from io import BytesIO
 import logging
 import re
+import sys
 import warnings
 import tarfile
 import zipfile
@@ -85,6 +86,10 @@ def _prepare_cli(monkeypatch: pytest.MonkeyPatch, *args: str) -> None:
         (
             ["needle", "input", "--fuzzy", "invalid"],
             "invalid int value",
+        ),
+        (
+            ["needle", "input", "--re2", "--fuzzy", "1"],
+            "--re2 cannot be used with --fuzzy",
         ),
     ],
 )
@@ -215,6 +220,82 @@ def test_run_uses_fuzzy_matching_for_content_pattern(
     assert ldgrep._run() == 0
 
     assert "<cut>" in capsys.readouterr().out
+
+
+def test_run_uses_re2_for_content_pattern(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "sample.md"
+    path.write_text("NEEDLE\n", encoding="utf-8")
+    calls: list[str] = []
+
+    class Options:
+        case_sensitive = True
+        one_line = True
+
+    def compile_re2(pattern: str, *, options: Options) -> re.Pattern[str]:
+        calls.append(pattern)
+        return re.compile(pattern, 0 if options.case_sensitive else re.IGNORECASE)
+
+    monkeypatch.setitem(
+        sys.modules,
+        "re2",
+        SimpleNamespace(Options=Options, error=re.error, compile=compile_re2),
+    )
+    _prepare_cli(monkeypatch, "needle", str(path), "--re2", "--ignore-case")
+
+    assert ldgrep._run() == 0
+
+    assert calls == ["needle"]
+    assert "<NEEDLE>" in capsys.readouterr().out
+
+
+def test_run_reports_re2_compilation_errors(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+) -> None:
+    class Options:
+        case_sensitive = True
+        one_line = False
+
+    class Re2Error(Exception):
+        pass
+
+    def compile_re2(pattern: str, *, options: Options) -> re.Pattern[str]:
+        raise Re2Error(b"invalid perl operator: (?=")
+
+    monkeypatch.setitem(
+        sys.modules,
+        "re2",
+        SimpleNamespace(Options=Options, error=Re2Error, compile=compile_re2),
+    )
+    _prepare_cli(monkeypatch, "(?=needle)", str(tmp_path), "--re2")
+
+    with pytest.raises(SystemExit) as exc_info:
+        ldgrep._run()
+
+    assert exc_info.value.code == 2
+    assert "Invalid RE2 regular expression: invalid perl operator" in (
+        capsys.readouterr().err
+    )
+
+
+def test_run_reports_missing_optional_re2_dependency(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+) -> None:
+    monkeypatch.setitem(sys.modules, "re2", None)
+    _prepare_cli(monkeypatch, "needle", str(tmp_path), "--re2")
+
+    with pytest.raises(SystemExit) as exc_info:
+        ldgrep._run()
+
+    assert exc_info.value.code == 2
+    assert "requires the 'google-re2' package" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize("fixed_option", ["--fixed", "-F"])

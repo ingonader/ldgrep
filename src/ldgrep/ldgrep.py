@@ -314,6 +314,16 @@ def _run() -> int:
     )
 
     parser.add_argument(
+        "--re2",
+        action="store_true",
+        help=(
+            "Use Google RE2 for the content pattern instead of Python's "
+            "standard regular-expression engine. RE2 does not support fuzzy "
+            "matching."
+        ),
+    )
+
+    parser.add_argument(
         "-a",
         "--include-archives",
         action="store_true",
@@ -511,6 +521,9 @@ def _run() -> int:
     if args.fuzzy < 0:
         parser.error("Fuzzy error limit must be non-negative")
 
+    if args.re2 and args.fuzzy:
+        parser.error("--re2 cannot be used with --fuzzy")
+
     # Compile all expressions up front so invalid patterns fail before searching.
     try:
         pattern = compile_search_pattern(
@@ -518,9 +531,13 @@ def _run() -> int:
             args.ignore_case,
             fuzzy=args.fuzzy,
             fixed=args.fixed,
+            re2_engine=args.re2,
         )
+    except ImportError as exc:
+        parser.error(f"{exc}; install it with 'pip install google-re2'")
     except (re.error, regex.error) as exc:
-        parser.error(f"Invalid regular expression: {exc}")
+        error_type = "RE2 " if args.re2 else ""
+        parser.error(f"Invalid {error_type}regular expression: {exc}")
 
     filename_pattern = None
     if args.filename is not None:

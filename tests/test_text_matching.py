@@ -1,4 +1,5 @@
 import re
+import sys
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -39,6 +40,96 @@ def test_compile_search_pattern_escapes_fixed_pattern() -> None:
 
     assert pattern.search("a.b") is not None
     assert pattern.search("axb") is None
+
+
+def test_compile_search_pattern_uses_re2_when_requested(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: list[tuple[str, bool, bool, bool]] = []
+
+    class Options:
+        case_sensitive = True
+        log_errors = True
+        one_line = True
+
+    class Re2Error(Exception):
+        pass
+
+    def compile_re2(pattern: str, *, options: Options) -> re.Pattern[str]:
+        calls.append(
+            (
+                pattern,
+                options.case_sensitive,
+                options.one_line,
+                options.log_errors,
+            )
+        )
+        flags = 0 if options.case_sensitive else re.IGNORECASE
+        return re.compile(pattern, flags)
+
+    monkeypatch.setitem(
+        sys.modules,
+        "re2",
+        SimpleNamespace(Options=Options, error=Re2Error, compile=compile_re2),
+    )
+
+    pattern = text_matching.compile_search_pattern(
+        "needle", ignore_case=True, re2_engine=True
+    )
+
+    assert calls == [("needle", False, False, False)]
+    assert pattern.fullmatch("NEEDLE") is not None
+
+
+def test_compile_search_pattern_re2_preserves_multiline_anchors(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class Options:
+        case_sensitive = True
+        one_line = False
+
+    def compile_re2(pattern: str, *, options: Options) -> re.Pattern[str]:
+        return re.compile(pattern)
+
+    monkeypatch.setitem(
+        sys.modules,
+        "re2",
+        SimpleNamespace(Options=Options, error=re.error, compile=compile_re2),
+    )
+
+    pattern = text_matching.compile_search_pattern(
+        r"^first$\n^second$", re2_engine=True
+    )
+
+    assert pattern.search("first\nsecond") is not None
+
+
+def test_compile_search_pattern_reports_re2_syntax_errors(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class Options:
+        case_sensitive = True
+        one_line = False
+
+    class Re2Error(Exception):
+        pass
+
+    def compile_re2(pattern: str, *, options: Options) -> re.Pattern[str]:
+        raise Re2Error("invalid perl operator: (?=")
+
+    monkeypatch.setitem(
+        sys.modules,
+        "re2",
+        SimpleNamespace(Options=Options, error=Re2Error, compile=compile_re2),
+    )
+
+    with pytest.raises(re.error, match=r"invalid perl operator"):
+        text_matching.compile_search_pattern("(?=needle)", re2_engine=True)
+
+
+def test_compile_search_pattern_rejects_re2_with_fuzzy_matching() -> None:
+    with pytest.raises(ValueError, match="--re2 cannot be used with fuzzy matching"):
+        text_matching.compile_search_pattern("needle", fuzzy=1, re2_engine=True)
 
 
 @pytest.mark.parametrize(

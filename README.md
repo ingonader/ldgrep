@@ -29,6 +29,10 @@ alternatives and character classes. It can span line boundaries even when the
 pattern contains no `\n`; a newline in the extracted text counts as an
 insertion error. Omitting `--fuzzy` or setting it to `0` keeps exact
 standard-library regex matching.
+Use `--re2` to use Google RE2 for the content pattern instead. RE2 does not support fuzzy
+matching, look-around assertions, or backreferences, but it does eguarantee linear-time matching with respect to input length, which makes it useful (faster!) for complicated search patterns, especially in multi-line searches.
+Other filename and path
+filters continue to use Python's standard regular-expression engine.
 Use `--fixed` (or `-F`) to treat the content pattern as literal text instead of
 a regular expression. In fixed mode, `\n` means a literal backslash followed
 by `n`; it does not represent a line break. To match across lines, include an
@@ -190,6 +194,7 @@ Run `ldgrep --help` (or `uvx ldgrep --help`) to see the options in the terminal.
 | `--ignore-case` | `-i` | Ignore case in the content pattern, file-name pattern, and directory-exclusion patterns. |
 | `--fixed` | `-F` | Treat every character in the content pattern literally instead of interpreting it as a regular expression. `\n` is a literal backslash and `n`; include an actual newline in the pattern to match across lines. |
 | `--fuzzy N` |  | Allow up to `N` total insertions, deletions, or substitutions (applies ot content pattern only). Fuzzy matching supports regular expressions and may cross line boundaries; newline characters count as insertions. Default: `0` (exact matching). |
+| `--re2` |  | Use Google RE2 for the content pattern instead of Python's standard regex engine; incompatible with non-zero `--fuzzy`. RE2 does not support look-around assertions or backreferences, but is generally faster for complex multiline search patterns. |
 | `--include-archives` | `-a` | Also inspect supported archive files found at the given paths and search eligible members. Archive pathname filters apply to the container's directory; member pathname filters apply separately inside it (so the pathname filter is applied twice for archives, for the container and the content). Ordinary files are searched first. |
 | `--ocr` |  | Use Tesseract to extract text from inline local images in Markdown, and embedded images in Office and OpenDocument files and PDFs. Standalone images selected with `-e` are OCRed automatically. For PDFs, OCR a whole page when its extracted text is below the configured threshold; otherwise OCR its embedded images. |
 | `--ocr-min-text CHARS` |  | With `--ocr`, OCR each PDF page as a whole when its extracted text contains fewer than this many characters. Default: `100`; must be non-negative. |

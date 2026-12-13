@@ -2,7 +2,9 @@ import logging
 import re
 import sys
 from bisect import bisect_right
+from collections.abc import Iterator
 from pathlib import Path
+from typing import Protocol
 
 import regex
 
@@ -12,6 +14,23 @@ from .regex_utils import compile_pattern
 from .text_extraction import extract_text, track_ocr_activity
 
 logger = logging.getLogger("ldgrep")
+
+
+class MatchSpan(Protocol):
+    """The match operations used to locate text spans."""
+
+    def start(self) -> int: ...
+
+    def end(self) -> int: ...
+
+
+class SearchPattern(Protocol):
+    """The compiled-pattern operations used by content searches."""
+
+    pattern: str
+
+    def finditer(self, string: str) -> Iterator[MatchSpan]: ...
+
 
 OCR_DOCUMENT_EXTENSIONS = {
     ".doc",
@@ -52,7 +71,8 @@ def compile_search_pattern(
     ignore_case: bool = False,
     fuzzy: int = 0,
     fixed: bool = False,
-) -> re.Pattern[str] | regex.Pattern[str]:
+    re2_engine: bool = False,
+) -> SearchPattern:
     """Compile a search pattern with multiline and optional fuzzy matching.
 
     Args:
@@ -60,17 +80,48 @@ def compile_search_pattern(
         ignore_case: Whether to match case-insensitively.
         fuzzy: Maximum insertions, deletions, and substitutions allowed.
         fixed: Whether to treat every character in ``pattern`` as literal.
+        re2_engine: Whether to compile with the Google RE2 engine.
 
     Returns:
-        The compiled pattern. Fuzzy patterns use the ``regex`` module and
-        newline-containing expressions enable ``re.MULTILINE``.
+        The compiled pattern. Fuzzy patterns use the ``regex`` module;
+        RE2 patterns use Google RE2; other patterns use the standard library.
+
+    Raises:
+        ImportError: If RE2 is requested but ``google-re2`` is unavailable.
+        re.error: If the selected engine rejects the regular expression.
+        ValueError: If RE2 is combined with fuzzy matching.
     """
+    if re2_engine and fuzzy:
+        raise ValueError("--re2 cannot be used with fuzzy matching")
+
     flags = re.IGNORECASE if ignore_case else 0
     if fixed:
         pattern = re.escape(pattern)
 
     if _contains_newline(pattern):
         flags |= re.MULTILINE
+
+    if re2_engine:
+        try:
+            import re2
+        except ModuleNotFoundError as exc:
+            if exc.name != "re2":
+                raise
+            raise ImportError("--re2 requires the 'google-re2' package") from exc
+
+        options = re2.Options()
+        options.case_sensitive = not ignore_case
+        options.log_errors = False
+        options.one_line = False
+        if flags & re.MULTILINE:
+            pattern = f"(?m){pattern}"
+        try:
+            return re2.compile(pattern, options=options)
+        except re2.error as exc:
+            message = exc.args[0] if exc.args else str(exc)
+            if isinstance(message, bytes):
+                message = message.decode("utf-8", errors="replace")
+            raise re.error(message) from exc
 
     return compile_pattern(pattern, flags, fuzzy=fuzzy)
 
@@ -102,7 +153,7 @@ def merge_ranges(
 
 def truncate_match_line(
     line: str,
-    pattern: re.Pattern[str] | regex.Pattern[str],
+    pattern: SearchPattern,
     matchlen: int,
     red: str,
     reset: str,
@@ -213,7 +264,7 @@ def truncate_context_line(line: str, matchlen: int) -> str:
 
 def search_file(
     path: Path,
-    pattern: re.Pattern[str] | regex.Pattern[str],
+    pattern: SearchPattern,
     before: int,
     after: int,
     red: str = "",
