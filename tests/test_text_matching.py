@@ -3,6 +3,7 @@ import sys
 from pathlib import Path
 from types import SimpleNamespace
 
+import regex
 import pytest
 
 from ldgrep import output, regex_utils, text_matching
@@ -125,6 +126,95 @@ def test_compile_search_pattern_reports_re2_syntax_errors(
 
     with pytest.raises(re.error, match=r"invalid perl operator"):
         text_matching.compile_search_pattern("(?=needle)", re2_engine=True)
+
+
+@pytest.mark.parametrize(
+    ("expression", "lines", "ignore_case", "expected_count", "expected_matches"),
+    [
+        (
+            r"\b(?:cat|dog)\d{2}\b",
+            ["a cat07", "DOG12", "dog1", "scatter99"],
+            True,
+            2,
+            ["<cat07>", "<DOG12>"],
+        ),
+        (
+            r"^BEGIN$\n^(?:cat|dog)\d{2}$\n^END$",
+            [
+                "before",
+                "BEGIN",
+                "cat07",
+                "END",
+                "middle",
+                "BEGIN",
+                "DOG12",
+                "END",
+                "after",
+            ],
+            True,
+            2,
+            ["<BEGIN>", "<cat07>", "<DOG12>", "<END>"],
+        ),
+        (
+            r"start.*end",
+            ["start middle end", "start", "end", "start x end"],
+            False,
+            2,
+            ["<start middle end>", "<start x end>"],
+        ),
+    ],
+)
+def test_search_results_match_across_regex_engines(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+    expression: str,
+    lines: list[str],
+    ignore_case: bool,
+    expected_count: int,
+    expected_matches: list[str],
+) -> None:
+    path = tmp_path / "engine-parity.txt"
+    _set_output_terminal_width(monkeypatch, terminal_width=40)
+    monkeypatch.setattr(text_matching, "extract_text", lambda source: lines)
+
+    results: dict[str, tuple[int, str]] = {}
+    for engine in ("re", "regex", "re2"):
+        if engine == "regex":
+            flags = regex.IGNORECASE if ignore_case else 0
+            if "\n" in expression or r"\n" in expression:
+                flags |= regex.MULTILINE
+            pattern = regex.compile(expression, flags)
+        else:
+            pattern = text_matching.compile_search_pattern(
+                expression,
+                ignore_case=ignore_case,
+                re2_engine=engine == "re2",
+            )
+
+        count = text_matching.search_file(
+            path,
+            pattern,
+            before=0,
+            after=0,
+            red="<",
+            reset=">",
+        )
+        results[engine] = (count, capsys.readouterr().out)
+
+    assert results["re"] == results["regex"] == results["re2"]
+    count, rendered_results = results["re"]
+    assert count == expected_count
+    for expected_match in expected_matches:
+        assert expected_match in rendered_results
+
+
+@pytest.mark.parametrize("expression", ["(?=needle)", r"(needle)\1"])
+def test_compile_search_pattern_re2_rejects_unsupported_constructs(
+    expression: str,
+) -> None:
+    with pytest.raises(re.error):
+        text_matching.compile_search_pattern(expression, re2_engine=True)
 
 
 def test_compile_search_pattern_rejects_re2_with_fuzzy_matching() -> None:
