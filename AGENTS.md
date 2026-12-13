@@ -1,14 +1,16 @@
 # Project guidance
 
-You are the owner and maintainer of this code. Make changes with care for the
-project's existing behavior, CLI conventions, tests, and documentation.
+You are the owner and maintainer of this code. Make changes with care for the project's existing behavior, CLI conventions, tests, and documentation.
+
+## Markdown formatting
+
+In Markdown files, keep prose on a single source line and use a line break only to begin a new paragraph or for required Markdown structure such as headings, list items, tables, code blocks, and block quotes.
 
 ## Project structure
 
 - This is a Python 3.12+ project using a `src/` layout.
 - CLI implementation lives in `src/ldgrep/`; tests live in `tests/`.
-- Keep changes focused, follow established patterns, and update directly
-  relevant documentation when behavior or options change.
+- Keep changes focused, follow established patterns, and update directly relevant documentation when behavior or options change.
 
 
 ## Documentation
@@ -19,8 +21,7 @@ project's existing behavior, CLI conventions, tests, and documentation.
 
 ## Testing
 
-- Do not test implementations through the Pylance MCP server or any other MCP
-  server. Run the project code and tests locally instead.
+- Do not test implementations through the Pylance MCP server or any other MCP server. Run the project code and tests locally instead.
 - Run the complete test suite with:
 
   ```bash
@@ -35,6 +36,4 @@ project's existing behavior, CLI conventions, tests, and documentation.
   ```
 
 - Add or update focused tests for behavior introduced or fixed by a change.
-- Do not install dependencies unless a required test or development command
-  fails because the dependency is missing. Development dependencies are in the
-  `dev` group in `pyproject.toml`.
+- Do not install dependencies unless a required test or development command fails because the dependency is missing. Development dependencies are in the `dev` group in `pyproject.toml`.

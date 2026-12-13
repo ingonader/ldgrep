@@ -14,29 +14,11 @@ The tool can search a single file or recursively search directories, and optiona
 
 Files with matches are displayed as `file:///path/to/file.ext` , which in some terminals (like KDE's `konsole`) is rendered as link to open this file with the system's configured editor. This was my inital motiviation to write this tool, and also the name derives from it ("link to document grep" -- hard to find a *grep name that is not already in use...)
 
-Matches are highlighted, and the tool can display context lines before/after matches, or limit the maximal line length around each match (useful for files with very long lines, to not clutter the results).
-Use `--max-docs N` to limit how many documents are searched, and `--max-hits N`
-to limit matches per document. Context lines do not count toward the hit limit.
+Matches are highlighted, and the tool can display context lines before/after matches, or limit the maximal line length around each match (useful for files with very long lines, to not clutter the results). Use `--max-docs N` to limit how many documents are searched, and `--max-hits N` to limit matches per document. Context lines do not count toward the hit limit.
 
-Searches operate on extracted lines. In regex mode, and without fuzzy
-matching, the search can span multiple lines when the expression contains one
-or more `\n` sequences. In that multiline mode, `^` and `$` match the
-beginning and end of any line, and `.` does not match line breaks.
+Searches operate on extracted lines. In regex mode, and without fuzzy matching, the search can span multiple lines when the expression contains one or more `\n` sequences. In that multiline mode, `^` and `$` match the beginning and end of any line, and `.` does not match line breaks.
 
-Use `--fuzzy N` to allow up to `N` total insertions, deletions, or substitutions
-in the content pattern. Fuzzy matching supports regular expressions, including
-alternatives and character classes. It can span line boundaries even when the
-pattern contains no `\n`; a newline in the extracted text counts as an
-insertion error. Omitting `--fuzzy` or setting it to `0` keeps exact
-standard-library regex matching.
-Use `--re2` to use Google RE2 for the content pattern instead. RE2 does not support fuzzy
-matching, look-around assertions, or backreferences, but it does eguarantee linear-time matching with respect to input length, which makes it useful (faster!) for complicated search patterns, especially in multi-line searches.
-Other filename and path
-filters continue to use Python's standard regular-expression engine.
-Use `--fixed` (or `-F`) to treat the content pattern as literal text instead of
-a regular expression. In fixed mode, `\n` means a literal backslash followed
-by `n`; it does not represent a line break. To match across lines, include an
-actual newline in the pattern.
+Use `--fuzzy N` to allow up to `N` total insertions, deletions, or substitutions in the content pattern. Fuzzy matching supports regular expressions, including alternatives and character classes. It can span line boundaries even when the pattern contains no `\n`; a newline in the extracted text counts as an insertion error. Omitting `--fuzzy` or setting it to `0` keeps exact standard-library regex matching. Use `--re2` to use Google RE2 for the content pattern instead. RE2 does not support fuzzy matching, look-around assertions, or backreferences, but it does eguarantee linear-time matching with respect to input length, which makes it useful (faster!) for complicated search patterns, especially in multi-line searches. Other filename and path filters continue to use Python's standard regular-expression engine. Use `--fixed` (or `-F`) to treat the content pattern as literal text instead of a regular expression. In fixed mode, `\n` means a literal backslash followed by `n`; it does not represent a line break. To match across lines, include an actual newline in the pattern.
 
 File names can also be filtered with a regular expression, and paths can be excluded as well (with sensible defaults for searching developer file trees).
 
@@ -116,8 +98,7 @@ In Bash, pass an actual newline in a fixed pattern to match across lines:
 uvx ldgrep -F $'first\nsecond' ./documents
 ```
 
-Search source files by extension (the extension selector also accepts regexes)
-and filter file names by a regular expression:
+Search source files by extension (the extension selector also accepts regexes) and filter file names by a regular expression:
 
 ```bash
 uvx ldgrep -e 'py|js' -f 'test|example' 'TODO|FIXME' ./project
@@ -141,42 +122,15 @@ Search text in standalone image files (image OCR is automatic):
 uvx ldgrep -e images 'search pattern' ./scans
 ```
 
-`images`, `allimg`, and `allimages` are equivalent pseudo-extensions that
-select all supported image types. Individual image extensions can also be
-selected, such as `-e png,jpg`.
+`images`, `allimg`, and `allimages` are equivalent pseudo-extensions that select all supported image types. Individual image extensions can also be selected, such as `-e png,jpg`.
 
 Use single quotes around patterns containing shell metacharacters such as `|`, `*`, parentheses, or spaces so the shell passes the complete regular expression to `ldgrep`. Expressions use Python's regular-expression syntax.
 
-Enable OCR for inline local images in Markdown, embedded images in supported
-Office and OpenDocument files, and PDFs with `--ocr`. PDF text is extracted
-normally on every page. With OCR enabled, a page is OCRed as a whole when its
-extracted text contains fewer than 100 characters by default; otherwise only
-embedded images on that page are OCRed. Change this per-page threshold with
-`--ocr-min-text CHARS`. This flag controls OCR inside documents;
-standalone image files selected with `-e` are always OCRed. OCR requires the
-Tesseract executable. OCR for legacy `.doc`, `.ppt`, and `.xls` files also
-requires LibreOffice. The default OCR languages are English and German; use
-`--ocr-lang LANG` (for example, `eng` or `eng+fra`) to select installed
-Tesseract language data.
+Enable OCR for inline local images in Markdown, embedded images in supported Office and OpenDocument files, and PDFs with `--ocr`. PDF text is extracted normally on every page. With OCR enabled, a page is OCRed as a whole when its extracted text contains fewer than 100 characters by default; otherwise only embedded images on that page are OCRed. Change this per-page threshold with `--ocr-min-text CHARS`. This flag controls OCR inside documents; standalone image files selected with `-e` are always OCRed. OCR requires the Tesseract executable. OCR for legacy `.doc`, `.ppt`, and `.xls` files also requires LibreOffice. The default OCR languages are English and German; use `--ocr-lang LANG` (for example, `eng` or `eng+fra`) to select installed Tesseract language data.
 
-Logging is written to standard error. By default, only warnings and more
-serious messages are shown, so normal search output is unchanged. Set
-`--log-level INFO` for one summary per processed file (including archive
-members), or `--log-level DEBUG` for OCR decisions and document/image
-diagnostics. Use `--log-level OCR` for those details plus all text extracted
-by OCR. OCR-level logs may contain sensitive document text. Progress bars are
-disabled at INFO, DEBUG, and OCR.
+Logging is written to standard error. By default, only warnings and more serious messages are shown, so normal search output is unchanged. Set `--log-level INFO` for one summary per processed file (including archive members), or `--log-level DEBUG` for OCR decisions and document/image diagnostics. Use `--log-level OCR` for those details plus all text extracted by OCR. OCR-level logs may contain sensitive document text. Progress bars are disabled at INFO, DEBUG, and OCR.
 
-Warnings and errors from document-processing tools are controlled separately
-with `--tool-warnings` and `--tool-errors`. Each accepts `show` (print messages
-as they occur), `condense` (summarize messages, counts, and affected files),
-`digest` (summarize messages and counts), `count` (a compact count by tool or
-document type), or `hide`. Warnings default to `hide`; errors default to
-`count`. Digest and condensed summaries include each document type. Summaries
-appear before the final searched file count. MuPDF repetition notices are
-combined with their original warning and counted as the number of repetitions
-reported by MuPDF. For example, count mode can print `Tool errors: MuPDF (3),
-pypdf (2), docx (1)`.
+Warnings and errors from document-processing tools are controlled separately with `--tool-warnings` and `--tool-errors`. Each accepts `show` (print messages as they occur), `condense` (summarize messages, counts, and affected files), `digest` (summarize messages and counts), `count` (a compact count by tool or document type), or `hide`. Warnings default to `hide`; errors default to `count`. Digest and condensed summaries include each document type. Summaries appear before the final searched file count. MuPDF repetition notices are combined with their original warning and counted as the number of repetitions reported by MuPDF. For example, count mode can print `Tool errors: MuPDF (3), pypdf (2), docx (1)`.
 
 ## Command-line options
 
@@ -232,11 +186,7 @@ The following document formats have dedicated text extraction:
 | `.ods` | Spreadsheet rows, visible cell text and stored values, text outside cells, hyperlinks, and document metadata. |
 | `.odt`, `.odp` | Text and headings, including tables, frames, notes, comments, and hyperlink URLs, plus document metadata. |
 
-Standalone images can be searched using Tesseract automatically when selected.
-Supported image extensions are `.bmp`, `.gif`, `.jpeg`, `.jpg`, `.png`, `.tif`,
-`.tiff`, and `.webp`; they are not searched by default. Select individual types
-with `-e` (for example, `-e png,jpg`) or all image types with `-e images`,
-`-e allimg`, or `-e allimages`.
+Standalone images can be searched using Tesseract automatically when selected. Supported image extensions are `.bmp`, `.gif`, `.jpeg`, `.jpg`, `.png`, `.tif`, `.tiff`, and `.webp`; they are not searched by default. Select individual types with `-e` (for example, `-e png,jpg`) or all image types with `-e images`, `-e allimg`, or `-e allimages`.
 
 Other files selected by extension are read as UTF-8 text; invalid byte sequences are replaced. The default extension set is intentionally narrower than the formats supported by the extractors: `.doc`, `.ppt`, and `.xls` must be explicitly selected with `-e doc`, `-e ppt`, or `-e xls`.
 
@@ -244,8 +194,7 @@ Most document formats are handled by Python packages installed with `ldgrep`. Le
 
 * OCR requires Tesseract and the selected language data (on Debian or Ubuntu for the default English and German languages: `sudo apt install tesseract-ocr tesseract-ocr-deu`).
 * `.doc` files use LibreOffice for rich extraction when available; without it, `antiword` provides basic document text (on Debian or Ubuntu: `sudo apt install antiword`).
-* `.ppt` files require LibreOffice Impress (on Debian or Ubuntu:
-  `sudo apt install libreoffice-impress`).
+* `.ppt` files require LibreOffice Impress (on Debian or Ubuntu: `sudo apt install libreoffice-impress`).
 * `.xls` files use LibreOffice when available to extract comments, drawing text, and metadata in addition to worksheet data.
 * OCR of embedded images in legacy `.doc`, `.ppt`, and `.xls` files requires LibreOffice.
 
@@ -285,8 +234,8 @@ uv run pytest --cov=ldgrep --cov-report=html
 Open `htmlcov/index.html` to browse the report.
 
 Coverage data (`.coverage`) is generated locally and should not be committed.
-To keep a human-readable snapshot in Git for comparison, generate and commit a
-Markdown coverage report:
+
+To keep a human-readable snapshot in Git for comparison, generate and commit a Markdown coverage report:
 
 ```bash
 uv run pytest --cov=ldgrep --cov-report=term-missing \
