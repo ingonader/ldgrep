@@ -374,6 +374,37 @@ def test_search_file_prints_matches_and_merged_context(
     assert captured.err == ""
 
 
+def test_search_file_right_aligns_line_numbers_to_document_length(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "fake.txt"
+    _set_output_terminal_width(monkeypatch, terminal_width=40)
+    lines = [f"line {number}" for number in range(1, 13)]
+    lines[0] = "needle first"
+    lines[9] = "needle tenth"
+    monkeypatch.setattr(text_matching, "extract_text", lambda source: lines)
+
+    count = text_matching.search_file(
+        path, re.compile("needle"), before=1, after=1
+    )
+
+    captured = capsys.readouterr()
+    assert count == 2
+    assert captured.out == (
+        "=" * 40 + "\n"
+        f"\r{path.resolve().as_uri()} \n"
+        " 1: needle first\n"
+        " 2- line 2\n"
+        "---\n"
+        " 9- line 9\n"
+        "10: needle tenth\n"
+        "11- line 11\n"
+        "---\n"
+    )
+
+
 def test_search_file_limits_regex_hits_without_limiting_context(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],

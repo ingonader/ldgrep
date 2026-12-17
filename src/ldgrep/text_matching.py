@@ -436,6 +436,7 @@ def search_file(
         output_name = display_name or ""
     print_file(link_path or path, output_name)
 
+    line_number_width = len(str(len(lines)))
     for start, end in ranges:
         for index in range(start, end + 1):
             line_number = index + 1
@@ -456,12 +457,12 @@ def search_file(
                     # Highlight every occurrence of the search pattern, if configured.
                     line = highlight_match_spans(line, line_spans[index], red, reset)
 
-                print(f"{line_number}: {line}")
+                print(f"{line_number:>{line_number_width}}: {line}")
             else:
                 # line does not contain match, just a context line:
                 if matchlen is not None:
                     line = truncate_context_line(line, matchlen)
-                print(f"{line_number}- {line}")
+                print(f"{line_number:>{line_number_width}}- {line}")
 
         # Separator after each match (only if there is context)
         if (start != end) and (before + after > 0):
