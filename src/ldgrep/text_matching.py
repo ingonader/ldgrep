@@ -276,6 +276,7 @@ def search_file(
     ocr_min_text: int = 100,
     ocr_lang: str = "eng+deu",
     max_hits: int | None = None,
+    raw: bool = False,
 ) -> int:
     """Extract, search, and print a file's matching lines and context.
 
@@ -298,6 +299,7 @@ def search_file(
             embedded-image OCR instead of whole-page OCR for that page.
         ocr_lang: Tesseract language code or `+`-separated language codes.
         max_hits: Optional maximum number of individual regex matches to display.
+        raw: Whether to omit line numbers and context markers from displayed lines.
 
     Returns:
         Number of individual regex matches found, or zero if extraction fails
@@ -457,12 +459,18 @@ def search_file(
                     # Highlight every occurrence of the search pattern, if configured.
                     line = highlight_match_spans(line, line_spans[index], red, reset)
 
-                print(f"{line_number:>{line_number_width}}: {line}")
+                if raw:
+                    print(line)
+                else:
+                    print(f"{line_number:>{line_number_width}}: {line}")
             else:
                 # line does not contain match, just a context line:
                 if matchlen is not None:
                     line = truncate_context_line(line, matchlen)
-                print(f"{line_number:>{line_number_width}}- {line}")
+                if raw:
+                    print(line)
+                else:
+                    print(f"{line_number:>{line_number_width}}- {line}")
 
         # Separator after each match (only if there is context)
         if (start != end) and (before + after > 0):

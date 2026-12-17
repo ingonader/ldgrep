@@ -14,7 +14,7 @@ The tool can search a single file or recursively search directories, and optiona
 
 Files with matches are displayed as `file:///path/to/file.ext` , which in some terminals (like KDE's `konsole`) is rendered as link to open this file with the system's configured editor. This was my inital motiviation to write this tool, and also the name derives from it ("link to document grep" -- hard to find a *grep name that is not already in use...)
 
-Matches are highlighted, and the tool can display context lines before/after matches, or limit the maximal line length around each match (useful for files with very long lines, to not clutter the results). Line numbers are right-aligned to the width needed for each document. Use `--max-docs N` to limit how many matching documents are returned, and `--max-hits N` to limit matches per document. Documents without matches do not count toward the document limit; ordinary files are searched before archive members. Context lines do not count toward the hit limit.
+Matches are highlighted, and the tool can display context lines before/after matches, or limit the maximal line length around each match (useful for files with very long lines, to not clutter the results). Line numbers are right-aligned to the width needed for each document. Use `--raw` to omit line numbers and context markers while retaining range separators. Use `--max-docs N` to limit how many matching documents are returned, and `--max-hits N` to limit matches per document. Documents without matches do not count toward the document limit; ordinary files are searched before archive members. Context lines do not count toward the hit limit.
 
 Searches operate on extracted lines. In regex mode, and without fuzzy matching, the search can span multiple lines when the expression contains one or more `\n` sequences. In that multiline mode, `^` and `$` match the beginning and end of any line, and `.` does not match line breaks.
 
@@ -156,6 +156,7 @@ Run `ldgrep --help` (or `uvx ldgrep --help`) to see the options in the terminal.
 | `--before-context N` | `-B N` | Print up to `N` lines before each matching line. Default: `0`. |
 | `--after-context N` | `-A N` | Print up to `N` lines after each matching line. Default: `0`. |
 | `--context N` | `-C N` | Print up to `N` lines before and after each match. This overrides `-A` and `-B` if they are also supplied. |
+| `--raw` |  | Print matching and context lines without line numbers or context markers; retain range separators. |
 | `--matchlen N` | `-l N` | Limit displayed line excerpts to approximately `N` characters, centered on each match. A match longer than this value is kept whole. Context-only lines are shortened from the beginning. Must be a positive integer. |
 | `--max-docs N` |  | Limit the total number of matching documents returned, including archive members. Documents without matches do not count toward this limit. Ordinary files are searched before archive members. Must be non-negative; without this option, all matching documents are returned. |
 | `--max-hits N` |  | Limit the number of individual regex matches displayed per document. Context lines do not count toward this limit. Must be non-negative; without this option, all matches are displayed. |

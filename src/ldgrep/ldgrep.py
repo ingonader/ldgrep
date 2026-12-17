@@ -395,6 +395,15 @@ def _run() -> int:
     )
 
     parser.add_argument(
+        "--raw",
+        action="store_true",
+        help=(
+            "Print lines without line numbers or context markers; retain range "
+            "separators."
+        ),
+    )
+
+    parser.add_argument(
         "-l",
         "--matchlen",
         type=int,
@@ -792,6 +801,12 @@ def _run() -> int:
             return {}
         return {"max_hits": args.max_hits}
 
+    def search_display_options() -> dict[str, bool]:
+        """Return optional display settings for per-document search output."""
+        if args.raw:
+            return {"raw": True}
+        return {}
+
     # Search ordinary files first, updating progress after each completed file.
     for path in files:
         if args.max_docs is not None and documents_returned >= args.max_docs:
@@ -806,6 +821,7 @@ def _run() -> int:
                 reset,
                 args.matchlen,
                 **search_ocr_options(path),
+                **search_display_options(),
                 **search_hit_options(),
             )
         total_hits += hits
@@ -880,6 +896,7 @@ def _run() -> int:
                                 display_name=display_name,
                                 link_path=link_path,
                                 **search_ocr_options(member_path),
+                                **search_display_options(),
                                 **search_hit_options(),
                             )
                             total_hits += member_hits

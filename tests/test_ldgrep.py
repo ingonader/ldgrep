@@ -115,7 +115,9 @@ def test_run_searches_ordinary_files_with_parsed_options(
 ) -> None:
     first = tmp_path / "first.md"
     second = tmp_path / "second.md"
-    calls: list[tuple[Path, re.Pattern[str], int, int, str, str, int | None]] = []
+    calls: list[
+        tuple[Path, re.Pattern[str], int, int, str, str, int | None, bool]
+    ] = []
     collection: dict[str, object] = {}
 
     def collect_files(
@@ -150,8 +152,9 @@ def test_run_searches_ordinary_files_with_parsed_options(
         red: str,
         reset: str,
         matchlen: int | None,
+        raw: bool,
     ) -> int:
-        calls.append((path, pattern, before, after, red, reset, matchlen))
+        calls.append((path, pattern, before, after, red, reset, matchlen, raw))
         return 1 if path == first else 0
 
     _prepare_cli(
@@ -179,6 +182,7 @@ def test_run_searches_ordinary_files_with_parsed_options(
         "tr",
         "--color",
         "always",
+        "--raw",
     )
     monkeypatch.setattr(ldgrep, "collect_files", collect_files)
     monkeypatch.setattr(ldgrep, "search_file", search_file)
@@ -202,10 +206,43 @@ def test_run_searches_ordinary_files_with_parsed_options(
     assert [call[0] for call in calls] == [first, second]
     assert all(call[1].pattern == "Needle" for call in calls)
     assert all(call[1].flags & re.IGNORECASE for call in calls)
-    assert all(call[2:] == (3, 3, "<", ">", 8) for call in calls)
+    assert all(call[2:] == (3, 3, "<", ">", 8, True) for call in calls)
     captured = capsys.readouterr()
     assert "Searching 2 candidate files... (not searching archives)" in captured.out
     assert "Searched 2 files (archives excluded by user)." in captured.out
+
+
+def test_run_raw_suppresses_line_and_context_markers(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "sample.md"
+    path.write_text(
+        "before\nneedle one\nbetween\ngap one\ngap two\n"
+        "near second\nneedle two\nfinish\n",
+        encoding="utf-8",
+    )
+    _prepare_cli(monkeypatch, "needle", str(path), "--raw", "-C", "1")
+
+    assert ldgrep._run() == 0
+
+    captured = capsys.readouterr().out
+    expected_lines = [
+        "before",
+        "<needle> one",
+        "between",
+        "---",
+        "near second",
+        "<needle> two",
+        "finish",
+    ]
+    output_lines = captured.splitlines()
+    first_line = output_lines.index("before")
+    assert output_lines[first_line : first_line + len(expected_lines)] == expected_lines
+    assert output_lines.count("---") == 2
+    assert "1-" not in captured
+    assert "2:" not in captured
 
 
 def test_run_uses_fuzzy_matching_for_content_pattern(
