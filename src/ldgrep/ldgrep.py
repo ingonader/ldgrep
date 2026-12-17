@@ -413,7 +413,7 @@ def _run() -> int:
         type=int,
         default=None,
         metavar="N",
-        help="Limit the total number of documents searched, including archive members.",
+        help="Limit the number of matching documents returned, including archive members.",
     )
 
     parser.add_argument(
@@ -752,7 +752,6 @@ def _run() -> int:
     # Print number of files, and number of archives and their content-files.
     files_searched = 0
     files_total = len(files)
-    files_to_search = files if args.max_docs is None else files[: args.max_docs]
     if args.include_archives:
         print(
             f"Found {files_total} files, and {len(archives)} archives containing another {len(archive_members)} files..."
@@ -761,9 +760,10 @@ def _run() -> int:
     else:
         archive_note = " (not searching archives)"
     print(f"Matched extentions in candidate files: {unique_extensions_str}")
-    print(f"Searching {len(files_to_search)} files...{archive_note}")
+    print(f"Searching {len(files)} candidate files...{archive_note}")
 
     total_hits = 0
+    documents_returned = 0
     archive_members_searched = 0
 
     def search_ocr_options(path: Path) -> dict[str, object]:
@@ -793,9 +793,11 @@ def _run() -> int:
         return {"max_hits": args.max_hits}
 
     # Search ordinary files first, updating progress after each completed file.
-    for path in files_to_search:
+    for path in files:
+        if args.max_docs is not None and documents_returned >= args.max_docs:
+            break
         with tool_messages.capture(str(path)):
-            total_hits += search_file(
+            hits = search_file(
                 path,
                 pattern,
                 before,
@@ -806,10 +808,13 @@ def _run() -> int:
                 **search_ocr_options(path),
                 **search_hit_options(),
             )
+        total_hits += hits
+        if hits:
+            documents_returned += 1
         files_searched += 1
         show_search_progress(
             files_searched,
-            len(files_to_search),
+            len(files),
             path,
             bar_width=20,
             label="Files " if args.include_archives else "",
@@ -823,21 +828,15 @@ def _run() -> int:
         if files:
             if progress_enabled():
                 print("\r\033[K", end="", file=sys.stderr)
-        elif not files_to_search:
+        elif not files:
             show_search_progress(0, 0, "No ordinary files", label="Files ")
             if progress_enabled():
                 print("\r\033[K", end="", file=sys.stderr)
 
-        remaining_docs = (
-            len(archive_members)
-            if args.max_docs is None
-            else max(0, args.max_docs - files_searched)
-        )
-        archive_members_to_search = archive_members[:remaining_docs]
-        print(f"Searching {len(archive_members_to_search)} files in archives...")
+        print(f"Searching {len(archive_members)} candidate files in archives...")
 
-        # Extract each selected member to a temporary file before reusing search_file.
-        if archive_members_to_search:
+        # Extract each member to a temporary file before reusing search_file.
+        if archive_members:
             with tempfile.TemporaryDirectory(prefix="ldgrep_archive_") as temp_dir:
                 temp_root = Path(temp_dir)
                 for index, (
@@ -847,7 +846,12 @@ def _run() -> int:
                     _,
                     archive_display_path,
                     link_path,
-                ) in enumerate(archive_members_to_search, start=1):
+                ) in enumerate(archive_members, start=1):
+                    if (
+                        args.max_docs is not None
+                        and documents_returned >= args.max_docs
+                    ):
+                        break
                     member_path = temp_root / f"member{Path(member_name).suffix}"
                     member_display_path = f"{archive_display_path}!/{member_name}"
                     display_name = member_name
@@ -865,7 +869,7 @@ def _run() -> int:
                                     member_name,
                                     destination,
                                 )
-                            total_hits += search_file(
+                            member_hits = search_file(
                                 member_path,
                                 pattern,
                                 before,
@@ -878,6 +882,9 @@ def _run() -> int:
                                 **search_ocr_options(member_path),
                                 **search_hit_options(),
                             )
+                            total_hits += member_hits
+                            if member_hits:
+                                documents_returned += 1
                         except Exception as exc:
                             report_tool_message(
                                 "warning",
@@ -888,7 +895,7 @@ def _run() -> int:
 
                     show_search_progress(
                         index,
-                        len(archive_members_to_search),
+                        len(archive_members),
                         link_path.name,
                         bar_width=20,
                         label="Archives ",

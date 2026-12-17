@@ -204,7 +204,7 @@ def test_run_searches_ordinary_files_with_parsed_options(
     assert all(call[1].flags & re.IGNORECASE for call in calls)
     assert all(call[2:] == (3, 3, "<", ">", 8) for call in calls)
     captured = capsys.readouterr()
-    assert "Searching 2 files... (not searching archives)" in captured.out
+    assert "Searching 2 candidate files... (not searching archives)" in captured.out
     assert "Searched 2 files (archives excluded by user)." in captured.out
 
 
@@ -417,9 +417,47 @@ def test_run_limits_documents_across_files_and_archive_members(
     assert "<needle> ordinary" in captured.out
     assert "<needle> first member" in captured.out
     assert "needle second member" not in captured.out
-    assert "Searching 1 files in archives..." in captured.out
+    assert "Searching 2 candidate files in archives..." in captured.out
     assert (
         "Searched 1 files, and 1 archives containing another 1 files." in captured.out
+    )
+
+
+def test_run_max_docs_limits_returned_documents_not_documents_searched(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+) -> None:
+    from zipfile import ZipFile
+
+    (tmp_path / "a-no-match.md").write_text("nothing here\n", encoding="utf-8")
+    (tmp_path / "b-match.md").write_text("needle ordinary\n", encoding="utf-8")
+    archive = tmp_path / "documents.zip"
+    with ZipFile(archive, "w") as archive_file:
+        archive_file.writestr("a-no-match.md", "nothing here either\n")
+        archive_file.writestr("b-match.md", "needle archive member\n")
+        archive_file.writestr("c-too-late.md", "needle beyond the limit\n")
+
+    _prepare_cli(
+        monkeypatch,
+        "needle",
+        str(tmp_path),
+        "--include-archives",
+        "--sort",
+        "a",
+        "--max-docs",
+        "2",
+    )
+
+    assert ldgrep._run() == 0
+
+    captured = capsys.readouterr()
+    assert "<needle> ordinary" in captured.out
+    assert "<needle> archive member" in captured.out
+    assert "needle beyond the limit" not in captured.out
+    assert (
+        "Searched 2 files, and 1 archives containing another 2 files."
+        in captured.out
     )
 
 
