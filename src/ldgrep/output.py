@@ -240,7 +240,7 @@ def configure_colors(mode: str) -> tuple[str, str]:
     return "", ""
 
 
-def parse_markfile_color(value: str) -> str:
+def parse_color(value: str) -> str:
     """Convert a CSS color name or RGB hex value to a terminal color escape.
 
     Args:

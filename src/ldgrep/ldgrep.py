@@ -39,7 +39,7 @@ from .output import (
     progress_enabled,
     show_search_progress,
     configure_colors,
-    parse_markfile_color as convert_markfile_color,
+    parse_color as convert_color,
     ToolMessageCollector,
     report_tool_message,
 )
@@ -106,11 +106,11 @@ def parse_sort_spec(value: str) -> str:
     return value
 
 
-def parse_markfile_color(value: str) -> str:
-    """Validate a filename-mark color for use as an argparse type.
+def parse_color(value: str) -> str:
+    """Validate a user-supplied color for use as an argparse type.
 
     Args:
-        value: CSS color name or RGB hexadecimal color supplied by the user.
+        value: CSS color name or RGB hexadecimal color.
 
     Returns:
         The ANSI truecolor escape sequence for the color.
@@ -119,7 +119,7 @@ def parse_markfile_color(value: str) -> str:
         argparse.ArgumentTypeError: If the value is not a supported color.
     """
     try:
-        return convert_markfile_color(value)
+        return convert_color(value)
     except ValueError as exc:
         raise argparse.ArgumentTypeError(str(exc)) from exc
 
@@ -287,12 +287,23 @@ def _run() -> int:
 
     parser.add_argument(
         "--markfilecolor",
-        type=parse_markfile_color,
+        type=parse_color,
         default=None,
         metavar="COLOR",
         help=(
             "Set the --markfile highlight color using a CSS color name or "
             "#RGB/#RRGGBB hexadecimal value. Default: terminal blue."
+        ),
+    )
+
+    parser.add_argument(
+        "--matchcolor",
+        type=parse_color,
+        default=None,
+        metavar="COLOR",
+        help=(
+            "Set the content-match color using a CSS color name or "
+            "#RGB/#RRGGBB hexadecimal value. Default: terminal red."
         ),
     )
 
@@ -548,6 +559,8 @@ def _run() -> int:
     # args = parser.parse_args(["-a", "ishmael", str(Path(os.getcwd()).parent.parent)])
 
     red, reset = configure_colors(args.color)
+    if args.matchcolor is not None and red:
+        red = args.matchcolor
 
     before = args.before_context
     after = args.after_context
