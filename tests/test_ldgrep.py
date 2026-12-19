@@ -12,7 +12,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from ldgrep import ldgrep
+from ldgrep import ldgrep, output
 from ldgrep import text_extraction
 
 
@@ -67,6 +67,10 @@ def _prepare_cli(monkeypatch: pytest.MonkeyPatch, *args: str) -> None:
         (
             ["needle", "input", "--pathname", "["],
             "Invalid pathname inclusion regular expression:",
+        ),
+        (
+            ["needle", "input", "--markfile", "["],
+            "Invalid markfile regular expression:",
         ),
         (["needle", "input", "-B", "-1"], "Context values must be non-negative"),
         (["needle", "input", "-l", "0"], "Match length must be a positive integer"),
@@ -210,6 +214,32 @@ def test_run_searches_ordinary_files_with_parsed_options(
     captured = capsys.readouterr()
     assert "Searching 2 candidate files... (not searching archives)" in captured.out
     assert "Searched 2 files (archives excluded by user)." in captured.out
+
+
+def test_run_marks_filename_parts_with_multiple_case_insensitive_patterns(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "sample file:@.md"
+    path.write_text("needle\n", encoding="utf-8")
+    monkeypatch.setattr(output, "MARKFILE_COLOR", "<file>")
+    _prepare_cli(
+        monkeypatch,
+        "needle",
+        str(path),
+        "--markfile",
+        "SAMPLE FILE:@,MD",
+        "--ignore-case",
+        "--color",
+        "always",
+    )
+
+    assert ldgrep._run() == 0
+
+    captured = capsys.readouterr().out
+    assert f"/<file>sample%20file%3A%40>.<file>md>" in captured
+    assert "<needle>" in captured
 
 
 def test_run_raw_suppresses_line_and_context_markers(

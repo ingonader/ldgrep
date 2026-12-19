@@ -610,6 +610,7 @@ def test_search_file_formats_archive_member_link(
 ) -> None:
     path = tmp_path / "archive.zip"
     _set_output_terminal_width(monkeypatch, terminal_width=40)
+    monkeypatch.setattr(output, "MARKFILE_COLOR", "<file>")
     monkeypatch.setattr(text_matching, "extract_text", lambda source: ["fake match"])
 
     count = text_matching.search_file(
@@ -621,13 +622,15 @@ def test_search_file_formats_archive_member_link(
         reset=">",
         display_name="folder/member.txt",
         link_path=path,
+        markfile_patterns=[re.compile("archive|member")],
     )
 
     captured = capsys.readouterr()
     assert count == 1
     assert captured.out == (
         "=" * 40 + "\n"
-        f"\r{path.resolve().as_uri()} !/folder/member.txt\n"
+        f"\r{path.resolve().as_uri().removesuffix('archive.zip')}"
+        "<file>archive>.zip !/folder/<file>member>.txt\n"
         "1: fake <match>\n"
     )
 

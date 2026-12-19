@@ -9,7 +9,12 @@ from typing import Protocol
 import regex
 
 from .file_discovery import SUPPORTED_IMAGE_EXTENSIONS
-from .output import print_file, progress_enabled, report_tool_message
+from .output import (
+    highlight_match_spans,
+    print_file,
+    progress_enabled,
+    report_tool_message,
+)
 from .regex_utils import compile_pattern
 from .text_extraction import extract_text, track_ocr_activity
 
@@ -213,38 +218,6 @@ def truncate_match_line(
     return "".join(excerpts)
 
 
-def highlight_match_spans(
-    line: str,
-    spans: list[tuple[int, int]],
-    red: str,
-    reset: str,
-) -> str:
-    """Wrap the matches in a line with the configured highlight escape codes.
-
-    Args:
-        line: Source line to render.
-        spans: Zero-based `(start, end)` match ranges within the line.
-        red: ANSI start sequence for highlighted matches.
-        reset: ANSI reset sequence to end a highlight.
-
-    Returns:
-        The original line, optionally with its matching ranges wrapped in color
-        codes.
-    """
-    if not red:
-        return line
-
-    highlighted = []
-    previous_end = 0
-    for start, end in spans:
-        highlighted.append(line[previous_end:start])
-        highlighted.append(f"{red}{line[start:end]}{reset}")
-        previous_end = end
-    highlighted.append(line[previous_end:])
-
-    return "".join(highlighted)
-
-
 def truncate_context_line(line: str, matchlen: int) -> str:
     """Limit a context-only line to the configured character count.
 
@@ -277,6 +250,7 @@ def search_file(
     ocr_lang: str = "eng+deu",
     max_hits: int | None = None,
     raw: bool = False,
+    markfile_patterns: list[re.Pattern[str]] | None = None,
 ) -> int:
     """Extract, search, and print a file's matching lines and context.
 
@@ -300,6 +274,7 @@ def search_file(
         ocr_lang: Tesseract language code or `+`-separated language codes.
         max_hits: Optional maximum number of individual regex matches to display.
         raw: Whether to omit line numbers and context markers from displayed lines.
+        markfile_patterns: Optional regexes used to color filename components.
 
     Returns:
         Number of individual regex matches found, or zero if extraction fails
@@ -436,7 +411,13 @@ def search_file(
         output_name = f"!/{display_name}"
     else:
         output_name = display_name or ""
-    print_file(link_path or path, output_name)
+    print_file(
+        link_path or path,
+        output_name,
+        markfile_patterns,
+        color_enabled=bool(red),
+        reset=reset,
+    )
 
     line_number_width = len(str(len(lines)))
     for start, end in ranges:

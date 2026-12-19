@@ -29,6 +29,7 @@ from .file_discovery import (
 from .regex_utils import (
     DEFAULT_EXCLUDE_DIRS_SPEC,
     compile_pattern,
+    compile_regex_list,
     compile_exclude_patterns,
     compile_pathname_patterns,
 )
@@ -254,6 +255,18 @@ def _run() -> int:
     )
 
     parser.add_argument(
+        "--markfile",
+        default=None,
+        metavar="REGEXES",
+        help=(
+            "Comma-separated regular expressions matched against filename "
+            "components in the displayed file label (commas cannot appear "
+            "inside an expression). Matching parts are colored separately "
+            "from content matches. There are no defaults."
+        ),
+    )
+
+    parser.add_argument(
         "-x",
         "--exclude",
         default=None,
@@ -287,7 +300,8 @@ def _run() -> int:
         action="store_true",
         help=(
             "Ignore case in the content pattern, file-name pattern, and "
-            + "directory pathname-inclusion and exclusion patterns."
+            + "directory pathname-inclusion and exclusion patterns, as well "
+            + "as --markfile patterns."
         ),
     )
 
@@ -578,6 +592,16 @@ def _run() -> int:
     except re.error as exc:
         parser.error(f"Invalid pathname inclusion regular expression: {exc}")
 
+    markfile_patterns = []
+    if args.markfile is not None:
+        try:
+            markfile_patterns = compile_regex_list(
+                args.markfile,
+                re.IGNORECASE if args.ignore_case else 0,
+            )
+        except re.error as exc:
+            parser.error(f"Invalid markfile regular expression: {exc}")
+
     excluded_paths: set[str] = set()
     excluded_path_patterns: dict[str, str] = {}
     excluded_archive_formats: Counter[str] = Counter()
@@ -807,6 +831,16 @@ def _run() -> int:
             return {"raw": True}
         return {}
 
+    def search_markfile_options() -> dict[str, list[re.Pattern[str]]]:
+        """Return filename-marking patterns when the user supplied any.
+
+        Returns:
+            The markfile keyword argument, or an empty mapping when disabled.
+        """
+        if markfile_patterns:
+            return {"markfile_patterns": markfile_patterns}
+        return {}
+
     # Search ordinary files first, updating progress after each completed file.
     for path in files:
         if args.max_docs is not None and documents_returned >= args.max_docs:
@@ -823,6 +857,7 @@ def _run() -> int:
                 **search_ocr_options(path),
                 **search_display_options(),
                 **search_hit_options(),
+                **search_markfile_options(),
             )
         total_hits += hits
         if hits:
@@ -898,6 +933,7 @@ def _run() -> int:
                                 **search_ocr_options(member_path),
                                 **search_display_options(),
                                 **search_hit_options(),
+                                **search_markfile_options(),
                             )
                             total_hits += member_hits
                             if member_hits:

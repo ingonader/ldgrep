@@ -1,6 +1,7 @@
 from io import StringIO
 import logging
 from pathlib import Path
+import re
 from types import SimpleNamespace
 
 import pytest
@@ -113,6 +114,32 @@ def test_print_file_prints_separator_and_hyperlink(
 
     assert capsys.readouterr().out == (
         "=" * 12 + "\n" + f"\r{output.hyperlink(path)}display name\n"
+    )
+
+
+def test_print_file_respects_disabled_color_for_filename_marks(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "marked.txt"
+    monkeypatch.setattr(
+        output.shutil,
+        "get_terminal_size",
+        lambda fallback: SimpleNamespace(columns=12),
+    )
+    monkeypatch.setattr(output, "MARKFILE_COLOR", "<file>")
+
+    output.print_file(
+        path,
+        "",
+        [re.compile("marked")],
+        color_enabled=False,
+        reset=">",
+    )
+
+    assert capsys.readouterr().out == (
+        "=" * 12 + "\n" + f"\r{output.hyperlink(path)}\n"
     )
 
 

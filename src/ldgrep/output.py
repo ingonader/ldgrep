@@ -3,15 +3,18 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 import logging
+import os
 import re
 import shutil
 import sys
 from pathlib import Path
 from types import ModuleType
+from urllib.parse import quote_from_bytes
 import warnings
 
 OCR_LOG_LEVEL = 5
 logging.addLevelName(OCR_LOG_LEVEL, "OCR")
+MARKFILE_COLOR = "\033[34m"
 
 _active_tool_capture: ContextVar[tuple["ToolMessageCollector", str] | None] = (
     ContextVar("active_tool_capture", default=None)
@@ -255,11 +258,155 @@ def hyperlink(path: Path) -> str:
     return f"{uri} "
 
 
-def print_file(link_path: Path, output_name: str) -> None:
-    """Print a terminal-width separator followed by a file's display label."""
+def highlight_match_spans(
+    line: str,
+    spans: list[tuple[int, int]],
+    red: str,
+    reset: str,
+) -> str:
+    """Wrap the matches in a string with the configured highlight escape codes.
+
+    Args:
+        line: Source string to render.
+        spans: Zero-based `(start, end)` match ranges within the string.
+        red: ANSI start sequence for highlighted matches; empty disables color.
+        reset: ANSI reset sequence to end a highlight.
+
+    Returns:
+        The original string, optionally with its matching ranges wrapped in
+        color codes.
+    """
+    if not red:
+        return line
+
+    highlighted = []
+    previous_end = 0
+    for start, end in spans:
+        highlighted.append(line[previous_end:start])
+        highlighted.append(f"{red}{line[start:end]}{reset}")
+        previous_end = end
+    highlighted.append(line[previous_end:])
+
+    return "".join(highlighted)
+
+
+def _highlight_filename(
+    filename: str,
+    patterns: list[re.Pattern[str]],
+    color_enabled: bool,
+    reset: str,
+    displayed_filename: str | None = None,
+) -> str:
+    """Apply markfile patterns to a filename component.
+
+    Args:
+        filename: The unescaped filename text used for regex matching.
+        patterns: Compiled regexes used to locate matching parts.
+        color_enabled: Whether terminal color output is enabled.
+        reset: ANSI reset sequence used to end each color span.
+        displayed_filename: Optional encoded filename text shown in the URI.
+
+    Returns:
+        The filename with matching parts wrapped in the markfile color.
+    """
+    if not patterns or not color_enabled:
+        return (
+            displayed_filename
+            if displayed_filename is not None
+            else filename
+        )
+
+    spans = sorted(
+        (match.start(), match.end())
+        for pattern in patterns
+        for match in pattern.finditer(filename)
+    )
+    merged_spans: list[tuple[int, int]] = []
+    for start, end in spans:
+        if merged_spans and start <= merged_spans[-1][1]:
+            merged_spans[-1] = (
+                merged_spans[-1][0],
+                max(merged_spans[-1][1], end),
+            )
+        else:
+            merged_spans.append((start, end))
+
+    if displayed_filename is not None:
+        merged_spans = [
+            (
+                len(quote_from_bytes(os.fsencode(filename[:start]), safe="/")),
+                len(quote_from_bytes(os.fsencode(filename[:end]), safe="/")),
+            )
+            for start, end in merged_spans
+        ]
+        filename = displayed_filename
+
+    return highlight_match_spans(filename, merged_spans, MARKFILE_COLOR, reset)
+
+
+def _highlight_display_name(
+    display_name: str,
+    patterns: list[re.Pattern[str]],
+    reset: str,
+) -> str:
+    """Mark filename components in an archive-member display name.
+
+    Args:
+        display_name: Display path containing archive members.
+        patterns: Compiled regexes used to locate matching filename parts.
+        reset: ANSI reset sequence used to end each color span.
+
+    Returns:
+        The display name with matching filename parts colored.
+    """
+    sections = []
+    for section in display_name.split("!/"):
+        components = section.split("/")
+        components[-1] = _highlight_filename(
+            components[-1], patterns, True, reset
+        )
+        sections.append("/".join(components))
+    return "!/".join(sections)
+
+
+def print_file(
+    link_path: Path,
+    output_name: str,
+    markfile_patterns: list[re.Pattern[str]] | None = None,
+    color_enabled: bool = False,
+    reset: str = "",
+) -> None:
+    """Print a terminal-width separator followed by a file's display label.
+
+    Args:
+        link_path: Path used for the displayed file hyperlink.
+        output_name: Optional name appended to the hyperlink, as for archive
+            members.
+        markfile_patterns: Optional regexes used to color filename components.
+        color_enabled: Whether filename coloring is enabled.
+        reset: ANSI reset sequence used to end each color span.
+    """
     terminal_width = shutil.get_terminal_size(fallback=(80, 24)).columns
     print("=" * terminal_width)
-    print(f"\r{hyperlink(link_path)}{output_name}")
+    link = hyperlink(link_path)
+    if markfile_patterns and color_enabled:
+        uri = link[:-1]
+        uri_prefix, _, uri_filename = uri.rpartition("/")
+        marked_uri_filename = _highlight_filename(
+            link_path.resolve().name,
+            markfile_patterns,
+            True,
+            reset,
+            uri_filename,
+        )
+        link = (
+            f"{uri_prefix}/"
+            f"{marked_uri_filename} "
+        )
+        output_name = _highlight_display_name(
+            output_name, markfile_patterns, reset
+        )
+    print(f"\r{link}{output_name}")
 
 
 def print_error(message: str) -> None:
