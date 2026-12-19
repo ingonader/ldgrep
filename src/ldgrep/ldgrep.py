@@ -189,9 +189,7 @@ def _load_config_defaults(parser: ldgrepArgumentParser, argv: list[str]) -> None
         with Path(config_args.config).open("rb") as config_file:
             config = tomllib.load(config_file)
     except OSError as exc:
-        parser.error(
-            f"cannot read configuration file {config_args.config!r}: {exc}"
-        )
+        parser.error(f"cannot read configuration file {config_args.config!r}: {exc}")
     except tomllib.TOMLDecodeError as exc:
         parser.error(f"invalid TOML configuration file {config_args.config!r}: {exc}")
 
@@ -210,9 +208,7 @@ def _load_config_defaults(parser: ldgrepArgumentParser, argv: list[str]) -> None
 
     unknown_options = sorted(set(config) - option_actions.keys())
     if unknown_options:
-        parser.error(
-            "unknown configuration option(s): " + ", ".join(unknown_options)
-        )
+        parser.error("unknown configuration option(s): " + ", ".join(unknown_options))
 
     defaults = {}
     configured_options = {}
@@ -235,9 +231,7 @@ def _load_config_defaults(parser: ldgrepArgumentParser, argv: list[str]) -> None
             valid_type = isinstance(value, str)
             expected_type = "a string"
         if not valid_type:
-            parser.error(
-                f"configuration option {name!r} must be {expected_type}"
-            )
+            parser.error(f"configuration option {name!r} must be {expected_type}")
 
         try:
             value = action.type(value) if action.type is not None else value
@@ -314,7 +308,8 @@ def _run() -> int:
             "Comma-separated regular expressions full-matched against file "
             + "suffixes, with or without the leading dot. For example, "
             + "'txt,md' selects .txt and .md, 'py|js' selects .py and .js, "
-            + "and 'docx?' selects .doc and .docx. \n"
+            + "'docx?' selects .doc and .docx, and `py,` selects .py and "
+            + "extensionless files. \n"
             + "Defaults: \n'"
             + ",".join([i[1:] for i in DEFAULT_EXTENSIONS])
             + "';\n"
