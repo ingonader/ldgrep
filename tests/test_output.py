@@ -14,6 +14,26 @@ class TerminalStream(StringIO):
         return True
 
 
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("#f0a", "\033[38;2;255;0;170m"),
+        ("#FF00AA", "\033[38;2;255;0;170m"),
+        ("tomato", "\033[38;2;255;99;71m"),
+        ("RebeccaPurple", "\033[38;2;102;51;153m"),
+    ],
+)
+def test_parse_markfile_color_accepts_hex_and_css_names(
+    value: str, expected: str
+) -> None:
+    assert output.parse_markfile_color(value) == expected
+
+
+def test_parse_markfile_color_rejects_unknown_names() -> None:
+    with pytest.raises(ValueError, match="CSS color name"):
+        output.parse_markfile_color("not-a-color")
+
+
 def _enable_search_progress(
     monkeypatch: pytest.MonkeyPatch,
     stderr: StringIO,

@@ -39,6 +39,7 @@ from .output import (
     progress_enabled,
     show_search_progress,
     configure_colors,
+    parse_markfile_color as convert_markfile_color,
     ToolMessageCollector,
     report_tool_message,
 )
@@ -103,6 +104,24 @@ def parse_sort_spec(value: str) -> str:
         )
 
     return value
+
+
+def parse_markfile_color(value: str) -> str:
+    """Validate a filename-mark color for use as an argparse type.
+
+    Args:
+        value: CSS color name or RGB hexadecimal color supplied by the user.
+
+    Returns:
+        The ANSI truecolor escape sequence for the color.
+
+    Raises:
+        argparse.ArgumentTypeError: If the value is not a supported color.
+    """
+    try:
+        return convert_markfile_color(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(str(exc)) from exc
 
 
 class PreserveNewlinesFormatter(argparse.HelpFormatter):
@@ -263,6 +282,17 @@ def _run() -> int:
             "components in the displayed file label (commas cannot appear "
             "inside an expression). Matching parts are colored separately "
             "from content matches. There are no defaults."
+        ),
+    )
+
+    parser.add_argument(
+        "--markfilecolor",
+        type=parse_markfile_color,
+        default=None,
+        metavar="COLOR",
+        help=(
+            "Set the --markfile highlight color using a CSS color name or "
+            "#RGB/#RRGGBB hexadecimal value. Default: terminal blue."
         ),
     )
 
@@ -831,14 +861,20 @@ def _run() -> int:
             return {"raw": True}
         return {}
 
-    def search_markfile_options() -> dict[str, list[re.Pattern[str]]]:
+    def search_markfile_options() -> dict[str, object]:
         """Return filename-marking patterns when the user supplied any.
 
         Returns:
-            The markfile keyword argument, or an empty mapping when disabled.
+            Markfile patterns and an optional color override, or an empty
+            mapping when filename marking is disabled.
         """
         if markfile_patterns:
-            return {"markfile_patterns": markfile_patterns}
+            options: dict[str, object] = {
+                "markfile_patterns": markfile_patterns,
+            }
+            if args.markfilecolor is not None:
+                options["markfile_color"] = args.markfilecolor
+            return options
         return {}
 
     # Search ordinary files first, updating progress after each completed file.

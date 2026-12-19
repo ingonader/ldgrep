@@ -12,6 +12,8 @@ from types import ModuleType
 from urllib.parse import quote_from_bytes
 import warnings
 
+import webcolors
+
 OCR_LOG_LEVEL = 5
 logging.addLevelName(OCR_LOG_LEVEL, "OCR")
 MARKFILE_COLOR = "\033[34m"
@@ -238,6 +240,41 @@ def configure_colors(mode: str) -> tuple[str, str]:
     return "", ""
 
 
+def parse_markfile_color(value: str) -> str:
+    """Convert a CSS color name or RGB hex value to a terminal color escape.
+
+    Args:
+        value: CSS named color or a `#RGB` or `#RRGGBB` hexadecimal color.
+
+    Returns:
+        An ANSI truecolor foreground escape sequence.
+
+    Raises:
+        ValueError: If `value` is not a supported color.
+    """
+    normalized = value.strip().lower()
+    if re.fullmatch(r"#[0-9a-f]{3}", normalized):
+        red, green, blue = (int(digit * 2, 16) for digit in normalized[1:])
+    elif re.fullmatch(r"#[0-9a-f]{6}", normalized):
+        red, green, blue = (
+            int(normalized[index : index + 2], 16) for index in (1, 3, 5)
+        )
+    else:
+        try:
+            rgb = (
+                (102, 51, 153)
+                if normalized == "rebeccapurple"
+                else webcolors.name_to_rgb(normalized)
+            )
+        except ValueError:
+            raise ValueError(
+                "expected a CSS color name or #RGB/#RRGGBB hexadecimal color"
+            ) from None
+        red, green, blue = rgb
+
+    return f"\033[38;2;{red};{green};{blue}m"
+
+
 def progress_enabled() -> bool:
     """Return whether terminal progress output is enabled.
 
@@ -296,6 +333,7 @@ def _highlight_filename(
     color_enabled: bool,
     reset: str,
     displayed_filename: str | None = None,
+    markfile_color: str | None = None,
 ) -> str:
     """Apply markfile patterns to a filename component.
 
@@ -305,6 +343,7 @@ def _highlight_filename(
         color_enabled: Whether terminal color output is enabled.
         reset: ANSI reset sequence used to end each color span.
         displayed_filename: Optional encoded filename text shown in the URI.
+        markfile_color: Optional color override; defaults to `MARKFILE_COLOR`.
 
     Returns:
         The filename with matching parts wrapped in the markfile color.
@@ -341,13 +380,16 @@ def _highlight_filename(
         ]
         filename = displayed_filename
 
-    return highlight_match_spans(filename, merged_spans, MARKFILE_COLOR, reset)
+    return highlight_match_spans(
+        filename, merged_spans, markfile_color or MARKFILE_COLOR, reset
+    )
 
 
 def _highlight_display_name(
     display_name: str,
     patterns: list[re.Pattern[str]],
     reset: str,
+    markfile_color: str | None,
 ) -> str:
     """Mark filename components in an archive-member display name.
 
@@ -355,6 +397,7 @@ def _highlight_display_name(
         display_name: Display path containing archive members.
         patterns: Compiled regexes used to locate matching filename parts.
         reset: ANSI reset sequence used to end each color span.
+        markfile_color: Optional color override; defaults to `MARKFILE_COLOR`.
 
     Returns:
         The display name with matching filename parts colored.
@@ -363,7 +406,7 @@ def _highlight_display_name(
     for section in display_name.split("!/"):
         components = section.split("/")
         components[-1] = _highlight_filename(
-            components[-1], patterns, True, reset
+            components[-1], patterns, True, reset, markfile_color=markfile_color
         )
         sections.append("/".join(components))
     return "!/".join(sections)
@@ -375,6 +418,7 @@ def print_file(
     markfile_patterns: list[re.Pattern[str]] | None = None,
     color_enabled: bool = False,
     reset: str = "",
+    markfile_color: str | None = None,
 ) -> None:
     """Print a terminal-width separator followed by a file's display label.
 
@@ -385,6 +429,7 @@ def print_file(
         markfile_patterns: Optional regexes used to color filename components.
         color_enabled: Whether filename coloring is enabled.
         reset: ANSI reset sequence used to end each color span.
+        markfile_color: Optional color override; defaults to `MARKFILE_COLOR`.
     """
     terminal_width = shutil.get_terminal_size(fallback=(80, 24)).columns
     print("=" * terminal_width)
@@ -398,13 +443,14 @@ def print_file(
             True,
             reset,
             uri_filename,
+            markfile_color,
         )
         link = (
             f"{uri_prefix}/"
             f"{marked_uri_filename} "
         )
         output_name = _highlight_display_name(
-            output_name, markfile_patterns, reset
+            output_name, markfile_patterns, reset, markfile_color
         )
     print(f"\r{link}{output_name}")
 

@@ -251,6 +251,7 @@ def search_file(
     max_hits: int | None = None,
     raw: bool = False,
     markfile_patterns: list[re.Pattern[str]] | None = None,
+    markfile_color: str | None = None,
 ) -> int:
     """Extract, search, and print a file's matching lines and context.
 
@@ -275,6 +276,7 @@ def search_file(
         max_hits: Optional maximum number of individual regex matches to display.
         raw: Whether to omit line numbers and context markers from displayed lines.
         markfile_patterns: Optional regexes used to color filename components.
+        markfile_color: Optional color override for filename matches.
 
     Returns:
         Number of individual regex matches found, or zero if extraction fails
@@ -417,6 +419,7 @@ def search_file(
         markfile_patterns,
         color_enabled=bool(red),
         reset=reset,
+        markfile_color=markfile_color,
     )
 
     line_number_width = len(str(len(lines)))

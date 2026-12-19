@@ -72,6 +72,10 @@ def _prepare_cli(monkeypatch: pytest.MonkeyPatch, *args: str) -> None:
             ["needle", "input", "--markfile", "["],
             "Invalid markfile regular expression:",
         ),
+        (
+            ["needle", "input", "--markfilecolor", "not-a-color"],
+            "expected a CSS color name",
+        ),
         (["needle", "input", "-B", "-1"], "Context values must be non-negative"),
         (["needle", "input", "-l", "0"], "Match length must be a positive integer"),
         (
@@ -240,6 +244,30 @@ def test_run_marks_filename_parts_with_multiple_case_insensitive_patterns(
     captured = capsys.readouterr().out
     assert f"/<file>sample%20file%3A%40>.<file>md>" in captured
     assert "<needle>" in captured
+
+
+def test_run_uses_requested_markfile_color(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "sample.md"
+    path.write_text("needle\n", encoding="utf-8")
+    _prepare_cli(
+        monkeypatch,
+        "needle",
+        str(path),
+        "--markfile",
+        "sample",
+        "--markfilecolor",
+        "tomato",
+        "--color",
+        "always",
+    )
+
+    assert ldgrep._run() == 0
+
+    assert "\033[38;2;255;99;71msample>" in capsys.readouterr().out
 
 
 def test_run_raw_suppresses_line_and_context_markers(
