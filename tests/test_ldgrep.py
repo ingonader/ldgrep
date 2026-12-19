@@ -51,6 +51,80 @@ def _prepare_cli(monkeypatch: pytest.MonkeyPatch, *args: str) -> None:
     monkeypatch.setattr(ldgrep, "show_search_progress", lambda *args, **kwargs: None)
 
 
+def test_config_sets_defaults_and_command_line_overrides_them(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+) -> None:
+    config = tmp_path / "ldgrep.toml"
+    config.write_text('ignore_case = true\ncolor = "never"\n', encoding="utf-8")
+    document = tmp_path / "document.md"
+    document.write_text("NEEDLE\n", encoding="utf-8")
+    colors: list[str] = []
+    _prepare_cli(
+        monkeypatch,
+        "--config",
+        str(config),
+        "--color",
+        "always",
+        "needle",
+        str(document),
+    )
+    monkeypatch.setattr(
+        ldgrep,
+        "configure_colors",
+        lambda color: (colors.append(color) or ("<", ">")),
+    )
+
+    assert ldgrep._run() == 0
+
+    assert colors == ["always"]
+    assert "NEEDLE" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    ("contents", "expected_message"),
+    [
+        ("unknown_option = true\n", "unknown configuration option"),
+        ("color = 1\n", "configuration option 'color' must be a string"),
+        ('color = "invalid"\n', "invalid value for configuration option 'color'"),
+        ('ignore_case = "yes"\n', "configuration option 'ignore_case' must be a boolean"),
+        ("color = [\n", "invalid TOML configuration file"),
+    ],
+)
+def test_run_rejects_invalid_config(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+    contents: str,
+    expected_message: str,
+) -> None:
+    config = tmp_path / "ldgrep.toml"
+    config.write_text(contents, encoding="utf-8")
+    _prepare_cli(monkeypatch, "--config", str(config), "needle")
+
+    with pytest.raises(SystemExit) as exc_info:
+        ldgrep._run()
+
+    assert exc_info.value.code == 2
+    assert expected_message in capsys.readouterr().err
+
+
+def test_run_reports_missing_config_file(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+) -> None:
+    missing_config = tmp_path / "missing.toml"
+    _prepare_cli(monkeypatch, "--config", str(missing_config), "needle")
+
+    with pytest.raises(SystemExit) as exc_info:
+        ldgrep._run()
+
+    assert exc_info.value.code == 2
+    assert "cannot read configuration file" in capsys.readouterr().err
+
+
 @pytest.mark.parametrize(
     ("arguments", "expected_message"),
     [
