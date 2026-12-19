@@ -58,14 +58,15 @@ def test_config_sets_defaults_and_command_line_overrides_them(
 ) -> None:
     config = tmp_path / "ldgrep.toml"
     config.write_text(
-        'ignore_case = true\n'
-        'color = "never"\n'
+        'i = true\n'
+        'c = "never"\n'
+        "B = 1\n"
         'markfile = "document"\n'
         'markfilecolor = "AliceBlue"\n',
         encoding="utf-8",
     )
     document = tmp_path / "document.md"
-    document.write_text("NEEDLE\n", encoding="utf-8")
+    document.write_text("before\nNEEDLE\n", encoding="utf-8")
     colors: list[str] = []
     _prepare_cli(
         monkeypatch,
@@ -87,6 +88,7 @@ def test_config_sets_defaults_and_command_line_overrides_them(
     assert colors == ["always"]
     captured = capsys.readouterr().out
     assert "NEEDLE" in captured
+    assert "before" in captured
     assert "\033[38;2;240;248;255m" in captured
 
 
@@ -97,6 +99,7 @@ def test_config_sets_defaults_and_command_line_overrides_them(
         ("color = 1\n", "configuration option 'color' must be a string"),
         ('color = "invalid"\n', "invalid value for configuration option 'color'"),
         ('ignore_case = "yes"\n', "configuration option 'ignore_case' must be a boolean"),
+        ("ignore_case = true\ni = false\n", "both refer to 'ignore_case'"),
         ("color = [\n", "invalid TOML configuration file"),
     ],
 )

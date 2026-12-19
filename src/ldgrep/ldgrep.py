@@ -195,11 +195,19 @@ def _load_config_defaults(parser: ldgrepArgumentParser, argv: list[str]) -> None
     except tomllib.TOMLDecodeError as exc:
         parser.error(f"invalid TOML configuration file {config_args.config!r}: {exc}")
 
-    option_actions = {
-        action.dest: action
-        for action in parser._actions
-        if action.option_strings and action.dest != "config"
-    }
+    option_actions = {}
+    for action in parser._actions:
+        if not action.option_strings or action.dest in {"config", "help"}:
+            continue
+        option_actions[action.dest] = action
+        for option_string in action.option_strings:
+            key = (
+                option_string[2:].replace("-", "_")
+                if option_string.startswith("--")
+                else option_string[1:]
+            )
+            option_actions[key] = action
+
     unknown_options = sorted(set(config) - option_actions.keys())
     if unknown_options:
         parser.error(
@@ -207,8 +215,15 @@ def _load_config_defaults(parser: ldgrepArgumentParser, argv: list[str]) -> None
         )
 
     defaults = {}
+    configured_options = {}
     for name, value in config.items():
         action = option_actions[name]
+        if action.dest in configured_options:
+            parser.error(
+                f"configuration options {configured_options[action.dest]!r} and "
+                f"{name!r} both refer to {action.dest!r}"
+            )
+        configured_options[action.dest] = name
         config_value = value
         if action.nargs == 0:
             valid_type = isinstance(value, bool)
@@ -233,7 +248,7 @@ def _load_config_defaults(parser: ldgrepArgumentParser, argv: list[str]) -> None
                 f"invalid value for configuration option {name!r}: "
                 f"choose from {', '.join(map(str, action.choices))}"
             )
-        defaults[name] = config_value
+        defaults[action.dest] = config_value
 
     parser.set_defaults(**defaults)
 

@@ -173,7 +173,7 @@ Run `ldgrep --help` (or `uvx ldgrep --help`) to see the options in the terminal.
 
 Context counts must be non-negative. The `-C` option takes precedence over `-A` and `-B`.
 
-Configuration keys are long option names with hyphens replaced by underscores. Boolean options use TOML booleans, numeric options use TOML integers, and other values use strings. Positional `PATTERN` and `PATH` arguments cannot be set in the configuration file. For example:
+Configuration keys may use long option names with hyphens replaced by underscores, or short option names without the leading dash; short names are case-sensitive (`B` refers to `-B`). Boolean options use TOML booleans, numeric options use TOML integers, and other values use strings. Positional `PATTERN` and `PATH` arguments cannot be set in the configuration file. For example:
 
 ```toml
 ignore_case = true
