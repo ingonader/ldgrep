@@ -138,6 +138,7 @@ Run `ldgrep --help` (or `uvx ldgrep --help`) to see the options in the terminal.
 
 | Option | Short | Description |
 | --- | --- | --- |
+| `--config FILENAME` |  | Load option defaults from a TOML configuration file. Explicit command-line options take precedence. |
 | `PATTERN` |  | **Required.** Python regular expression searched in the extracted text, or literal text when `--fixed`/`-F` is used. In regex mode, `\n` can match across lines; in fixed mode, it matches a literal backslash and `n`, so include an actual newline to match across lines (via a `PATTERN` like `$'...\n...'`). Otherwise each line is searched independently. With `--fuzzy N`, up to `N` edit errors are allowed and matches may span lines, where a newline counts as an insertion. |
 | `PATH ...` |  | Optional. One or more files or directories. Directories are searched recursively. Defaults to the current directory (`.`). |
 | `--ext REGEXES` | `-e REGEXES` | Comma-separated regular expressions full-matched against file suffixes, with or without the leading dot. For example, `txt,md` selects `.txt` and `.md`, `py|js` selects `.py` and `.js`, and `docx?` selects `.doc` and `.docx`. Use `allimg`, `images`, or `allimages` to select all supported image types; image extensions are not included by default. By default the searched extensions are `txt,md,pdf,docx,odt,odp,pptx`. Specifying this option replaces the defaults; prefix it with `+` (for example, `+py,R,sh`) to add patterns while keeping the defaults, or `^` (for example, `^pdf,docx`) to remove matching extensions from the defaults. An empty entry selects files without an extension; `,` searches only extensionless files, while `py,` searches `.py` and extensionless files. Archive files are not treated as ordinary files when selected only by a regex; literal archive extensions such as `zip,tar.gz` can select them as ordinary files. Excluded formats are reported in a separate `Excluded archive formats (from non-archive candidates): zip (N), ...` summary. |
@@ -172,6 +173,15 @@ Run `ldgrep --help` (or `uvx ldgrep --help`) to see the options in the terminal.
 
 Context counts must be non-negative. The `-C` option takes precedence over `-A` and `-B`.
 
+Configuration keys may use long option names with hyphens replaced by underscores, or short option names without the leading dash; short names are case-sensitive (`B` refers to `-B`). Boolean options use TOML booleans, numeric options use TOML integers, and other values use strings. Positional `PATTERN` and `PATH` arguments cannot be set in the configuration file. For example:
+
+```toml
+ignore_case = true
+context = 2
+color = "never"
+```
+
+Use the file with `ldgrep --config settings.toml 'search pattern' ./documents`. Unknown keys, invalid values, unreadable files, and invalid TOML are reported as command-line errors.
 
 
 ## Supported files

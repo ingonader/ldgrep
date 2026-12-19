@@ -5,6 +5,7 @@ import textwrap
 import re
 import regex
 import sys
+import tomllib
 from collections import Counter, deque
 from pathlib import Path
 import tempfile
@@ -171,6 +172,87 @@ class ldgrepArgumentParser(argparse.ArgumentParser):
         self.exit(2)
 
 
+def _load_config_defaults(parser: ldgrepArgumentParser, argv: list[str]) -> None:
+    """Load option defaults from the requested TOML configuration file.
+
+    Args:
+        parser: Parser whose option defaults are updated from the file.
+        argv: Command-line arguments to inspect for ``--config``.
+    """
+    config_parser = argparse.ArgumentParser(add_help=False)
+    config_parser.add_argument("--config")
+    config_args, _ = config_parser.parse_known_args(argv)
+    if config_args.config is None:
+        return
+
+    try:
+        with Path(config_args.config).open("rb") as config_file:
+            config = tomllib.load(config_file)
+    except OSError as exc:
+        parser.error(
+            f"cannot read configuration file {config_args.config!r}: {exc}"
+        )
+    except tomllib.TOMLDecodeError as exc:
+        parser.error(f"invalid TOML configuration file {config_args.config!r}: {exc}")
+
+    option_actions = {}
+    for action in parser._actions:
+        if not action.option_strings or action.dest in {"config", "help"}:
+            continue
+        option_actions[action.dest] = action
+        for option_string in action.option_strings:
+            key = (
+                option_string[2:].replace("-", "_")
+                if option_string.startswith("--")
+                else option_string[1:]
+            )
+            option_actions[key] = action
+
+    unknown_options = sorted(set(config) - option_actions.keys())
+    if unknown_options:
+        parser.error(
+            "unknown configuration option(s): " + ", ".join(unknown_options)
+        )
+
+    defaults = {}
+    configured_options = {}
+    for name, value in config.items():
+        action = option_actions[name]
+        if action.dest in configured_options:
+            parser.error(
+                f"configuration options {configured_options[action.dest]!r} and "
+                f"{name!r} both refer to {action.dest!r}"
+            )
+        configured_options[action.dest] = name
+        config_value = value
+        if action.nargs == 0:
+            valid_type = isinstance(value, bool)
+            expected_type = "a boolean"
+        elif action.type is int:
+            valid_type = type(value) is int
+            expected_type = "an integer"
+        else:
+            valid_type = isinstance(value, str)
+            expected_type = "a string"
+        if not valid_type:
+            parser.error(
+                f"configuration option {name!r} must be {expected_type}"
+            )
+
+        try:
+            value = action.type(value) if action.type is not None else value
+        except (argparse.ArgumentTypeError, TypeError, ValueError) as exc:
+            parser.error(f"invalid value for configuration option {name!r}: {exc}")
+        if action.choices is not None and value not in action.choices:
+            parser.error(
+                f"invalid value for configuration option {name!r}: "
+                f"choose from {', '.join(map(str, action.choices))}"
+            )
+        defaults[action.dest] = config_value
+
+    parser.set_defaults(**defaults)
+
+
 def _run() -> int:
     """Run the command-line document search and return its process status.
 
@@ -193,6 +275,12 @@ def _run() -> int:
             + "using regular expressions, or literal text with --fixed."
         ),
         formatter_class=PreserveNewlinesFormatter,
+    )
+
+    parser.add_argument(
+        "--config",
+        metavar="FILENAME",
+        help="Load option defaults from a TOML configuration file.",
     )
 
     parser.add_argument(
@@ -549,6 +637,9 @@ def _run() -> int:
             "Default: count."
         ),
     )
+
+    # Load file defaults before parsing; explicit command-line values override them.
+    _load_config_defaults(parser, sys.argv[1:])
 
     # Parse and normalize command-line options before discovering input files.
     args = parser.parse_args()
