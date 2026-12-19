@@ -260,9 +260,9 @@ def test_run_searches_ordinary_files_with_parsed_options(
         str(tmp_path),
         "--ignore-case",
         "--exclude",
-        "renv,venv",
+        "renv|venv",
         "--pathname",
-        "target,docs",
+        "target|docs",
         "-B",
         "1",
         "-A",
@@ -291,11 +291,11 @@ def test_run_searches_ordinary_files_with_parsed_options(
     assert collection["sort_spec"] == "tr"
     exclude_patterns = collection["exclude_patterns"]
     assert isinstance(exclude_patterns, list)
-    assert [pattern.pattern for pattern in exclude_patterns] == ["renv", "venv"]
+    assert [pattern.pattern for pattern in exclude_patterns] == ["renv|venv"]
     assert all(pattern.flags & re.IGNORECASE for pattern in exclude_patterns)
     pathname_patterns = collection["pathname_patterns"]
     assert isinstance(pathname_patterns, list)
-    assert [pattern.pattern for pattern in pathname_patterns] == ["target", "docs"]
+    assert [pattern.pattern for pattern in pathname_patterns] == ["target|docs"]
     filename_pattern = collection["filename_pattern"]
     assert isinstance(filename_pattern, re.Pattern)
     assert filename_pattern.pattern == "report"
@@ -309,12 +309,12 @@ def test_run_searches_ordinary_files_with_parsed_options(
     assert "Searched 2 files (archives excluded by user)." in captured.out
 
 
-def test_run_marks_filename_parts_with_multiple_case_insensitive_patterns(
+def test_run_marks_filename_using_one_case_insensitive_regex(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
     tmp_path: Path,
 ) -> None:
-    path = tmp_path / "sample file:@.md"
+    path = tmp_path / "sample,file:@.md"
     path.write_text("needle\n", encoding="utf-8")
     monkeypatch.setattr(output, "MARKFILE_COLOR", "<file>")
     _prepare_cli(
@@ -322,7 +322,7 @@ def test_run_marks_filename_parts_with_multiple_case_insensitive_patterns(
         "needle",
         str(path),
         "--markfile",
-        "SAMPLE FILE:@,MD",
+        "SAMPLE,FILE:@|MD",
         "--ignore-case",
         "--color",
         "always",
@@ -331,7 +331,7 @@ def test_run_marks_filename_parts_with_multiple_case_insensitive_patterns(
     assert ldgrep._run() == 0
 
     captured = capsys.readouterr().out
-    assert "/<file>sample%20file%3A%40>" in captured
+    assert "/<file>sample%2Cfile%3A%40>" in captured
     assert "<file>md>" in captured
     assert "<needle>" in captured
 

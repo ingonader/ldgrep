@@ -102,6 +102,26 @@ def compile_regex_list(
     return patterns
 
 
+def compile_single_regex(
+    value: str,
+    flags: int = 0,
+) -> re.Pattern[str] | None:
+    """Compile one regular expression, treating an empty value as no pattern.
+
+    Args:
+        value: Regular expression source.
+        flags: Flags passed to :func:`re.compile`.
+
+    Returns:
+        The compiled expression, or ``None`` if ``value`` is empty.
+
+    Raises:
+        re.error: If the expression is invalid.
+    """
+    expression = value.strip()
+    return compile_pattern(expression, flags) if expression else None
+
+
 def parse_regex_spec(
     value: str | None,
     flags: int = 0,
@@ -147,10 +167,9 @@ def compile_exclude_patterns(
     """Compile directory exclusions with optional default-set modifiers.
 
     Args:
-        value: Comma-separated directory regexes, or ``None`` to use only the
-            defaults. Without a prefix, the supplied patterns replace the
-            defaults; ``+`` adds patterns to them, and ``^`` removes matching
-            defaults.
+        value: A directory regex, or ``None`` to use only the defaults.
+            Without a prefix, the supplied expression replaces the defaults;
+            ``+`` adds it to them, and ``^`` removes matching defaults.
         flags: Flags passed to :func:`re.compile`.
 
     Returns:
@@ -159,9 +178,13 @@ def compile_exclude_patterns(
     Raises:
         re.error: If any supplied expression is invalid.
     """
-    modifier, patterns = parse_regex_spec(value, flags)
     if value is None:
         return compile_regex_list(DEFAULT_EXCLUDE_DIRS_SPEC, flags)
+
+    modifier = value[0] if value.startswith(("+", "^")) else None
+    expression = value[1:] if modifier is not None else value
+    pattern = compile_single_regex(expression, flags)
+    patterns = [pattern] if pattern is not None else []
     if modifier is None:
         return patterns
 
@@ -180,23 +203,24 @@ def compile_pathname_patterns(
     value: str | None,
     flags: int = 0,
 ) -> list[re.Pattern[str]]:
-    """Compile comma-separated pathname inclusion expressions.
+    """Compile a pathname inclusion expression.
 
     Args:
-        value: Comma-separated relative-directory regular expressions, or
-            ``None`` to include all paths.
+        value: A relative-directory regular expression, or ``None`` to include
+            all paths.
         flags: Flags passed to :func:`re.compile`.
 
     Returns:
-        Compiled pathname-inclusion patterns. There are no defaults or
-        default-set modifiers.
+        The compiled pathname-inclusion expression, if provided. There are no
+        defaults or default-set modifiers.
 
     Raises:
         re.error: If any supplied expression is invalid.
     """
     if value is None:
         return []
-    return compile_regex_list(value, flags)
+    pattern = compile_single_regex(value, flags)
+    return [pattern] if pattern is not None else []
 
 
 def find_directory_match(
