@@ -46,12 +46,24 @@ def test_compile_exclude_patterns_supports_default_modifiers() -> None:
     assert not is_excluded_directory_path("renv/library/R", removed)
 
 
+def test_compile_exclude_patterns_compiles_one_expression_with_commas() -> None:
+    patterns = compile_exclude_patterns("foo,bar|baz")
+
+    assert len(patterns) == 1
+    assert is_excluded_directory_path("foo,bar", patterns)
+    assert is_excluded_directory_path("baz", patterns)
+    assert not is_excluded_directory_path("foo", patterns)
+
+
 def test_compile_pathname_patterns_has_no_defaults_or_modifiers() -> None:
     from ldgrep.regex_utils import compile_pathname_patterns
 
-    patterns = compile_pathname_patterns("target,docs")
+    patterns = compile_pathname_patterns("target,docs|source")
 
-    assert [pattern.pattern for pattern in patterns] == ["target", "docs"]
+    assert [pattern.pattern for pattern in patterns] == ["target,docs|source"]
+    assert patterns[0].search("target,docs")
+    assert patterns[0].search("source")
+    assert not patterns[0].search("target")
     assert compile_pathname_patterns(None) == []
 
 

@@ -30,7 +30,7 @@ from .file_discovery import (
 from .regex_utils import (
     DEFAULT_EXCLUDE_DIRS_SPEC,
     compile_pattern,
-    compile_regex_list,
+    compile_single_regex,
     compile_exclude_patterns,
     compile_pathname_patterns,
 )
@@ -349,11 +349,11 @@ def _run() -> int:
         "-p",
         "--pathname",
         default=None,
-        metavar="REGEXES",
+        metavar="REGEX",
         help=(
-            "Comma-separated regular expressions matched against relative "
-            "directory paths (commas cannot appear inside an expression). "
-            "For archives, patterns are applied separately to the directory "
+            "A regular expression matched against relative directory paths. "
+            "Use '|' for alternatives. For archives, the expression is applied "
+            "separately to the directory "
             "containing the archive and to directories within each member "
             "path; the paths are not combined. A matching directory and its "
             "contents are included. There are no default patterns, so all "
@@ -364,12 +364,11 @@ def _run() -> int:
     parser.add_argument(
         "--markfile",
         default=None,
-        metavar="REGEXES",
+        metavar="REGEX",
         help=(
-            "Comma-separated regular expressions matched against filename "
-            "components in the displayed file label (commas cannot appear "
-            "inside an expression). Matching parts are colored separately "
-            "from content matches. There are no defaults."
+            "A regular expression matched against filename components in the "
+            "displayed file label. Use '|' for alternatives. Matching parts "
+            "are colored separately from content matches. There are no defaults."
         ),
     )
 
@@ -399,19 +398,19 @@ def _run() -> int:
         "-x",
         "--exclude",
         default=None,
-        metavar="REGEXES",
+        metavar="REGEX",
         help=(
-            "Comma-separated regular expressions matched against relative "
-            + "directory paths (commas cannot appear inside an expression). "
-            + "For archives, patterns are applied separately to the directory "
+            "A regular expression matched against relative directory paths. "
+            + "Use '|' for alternatives. For archives, the expression is "
+            + "applied separately to the directory "
             + "containing the archive and to directories within each member "
             + "path. Matching directories and their contents are excluded.\n"
             + "Defaults: \n'"
             + DEFAULT_EXCLUDE_DIRS_SPEC
             + "'\n"
-            + "Specifying patterns replaces the defaults.\n"
-            + "A leading '+' adds patterns to the defaults.\n"
-            + "A leading '^' removes matching defaults (for example, '^renv,venv' removes matching "
+            + "Specifying an expression replaces the defaults.\n"
+            + "A leading '+' adds the expression to the defaults.\n"
+            + "A leading '^' removes matching defaults (for example, '^renv|venv' removes matching "
             + "renv and venv defaults).\n"
             + "Excluded paths are summarized by pattern; use --list-excluded to list them."
         ),
@@ -729,10 +728,12 @@ def _run() -> int:
     markfile_patterns = []
     if args.markfile is not None:
         try:
-            markfile_patterns = compile_regex_list(
+            markfile_pattern = compile_single_regex(
                 args.markfile,
                 re.IGNORECASE if args.ignore_case else 0,
             )
+            if markfile_pattern is not None:
+                markfile_patterns = [markfile_pattern]
         except re.error as exc:
             parser.error(f"Invalid markfile regular expression: {exc}")
 
