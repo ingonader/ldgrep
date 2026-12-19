@@ -274,7 +274,11 @@ def _run() -> int:
     parser.add_argument(
         "--config",
         metavar="FILENAME",
-        help="Load option defaults from a TOML configuration file.",
+        help=(
+            "Load option defaults from a TOML configuration file. "
+            + "Specifying options explicitly (via the flags listed below) "
+            + "overrides these defaults."
+        ),
     )
 
     parser.add_argument(

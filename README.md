@@ -173,7 +173,9 @@ Run `ldgrep --help` (or `uvx ldgrep --help`) to see the options in the terminal.
 
 Context counts must be non-negative. The `-C` option takes precedence over `-A` and `-B`.
 
-Configuration keys may use long option names with hyphens replaced by underscores, or short option names without the leading dash; short names are case-sensitive (`B` refers to `-B`). Boolean options use TOML booleans, numeric options use TOML integers, and other values use strings. Positional `PATTERN` and `PATH` arguments cannot be set in the configuration file. For example:
+## TOML config file
+
+The TOML file specified via the `--config` option can provide defaults for specific use cases. Configuration keys may use long option names with hyphens replaced by underscores, or short option names without the leading dash; short names are case-sensitive (`B` refers to `-B`). Boolean options use TOML booleans, numeric options use TOML integers, and other values use strings. Positional `PATTERN` and `PATH` arguments cannot be set in the configuration file. For example:
 
 ```toml
 ignore_case = true
@@ -182,7 +184,6 @@ color = "never"
 ```
 
 Use the file with `ldgrep --config settings.toml 'search pattern' ./documents`. Unknown keys, invalid values, unreadable files, and invalid TOML are reported as command-line errors.
-
 
 ## Supported files
 
@@ -212,8 +213,6 @@ Most document formats are handled by Python packages installed with `ldgrep`. Le
 * `.xls` files use LibreOffice when available to extract comments, drawing text, and metadata in addition to worksheet data.
 * OCR of embedded images in legacy `.doc`, `.ppt`, and `.xls` files requires LibreOffice.
 
-
-
 ## Archive searching
 
 Archive search is opt-in: without `-a`, archives are not inspected. With `-a`, supported archives found at the supplied paths are discovered: ZIP/JAR (`.zip`, `.jar`), 7-Zip (`.7z`), TAR (`.tar`, `.tar.gz`, `.tgz`, `.tar.bz2`, `.tbz2`, `.tar.xz`, `.txz`, `.tar.zst`), and single-file compression (`.gz`, `.bz2`, `.xz`). An archive is considered only when its filesystem path passes the pathname and exclusion filters and its name passes `--filename`.
@@ -221,8 +220,6 @@ Archive search is opt-in: without `-a`, archives are not inspected. With `-a`, s
 Filters apply at two separate path levels. For the archive container, `--pathname` and `--exclude` match the directory containing the archive, and `--filename` matches the archive name with its full archive suffix removed. For each member, pathname and exclusion patterns match directories in the member's internal path, while `--filename` matches that member's name stem and `--ext` selects its extension. The container path is not prepended to the member path, so a member must pass its own internal-path filter even when its archive was included. For example, with `-p 'docs|src'`, an archive in `docs/` may be considered, and a member at `src/notes.md` may be searched; neither path pattern stands in for the other. Top-level members have no internal directory to match, so a non-empty `--pathname` pattern will not include them.
 
 Only eligible members are searched; archive entries that are directories are skipped. A standalone compressed stream without an inner filename is treated as a `.txt` member. Members are read into temporary storage and searched using the same document extractors; they are not unpacked into the searched directory. Archives contained in other archives are recursively expanded. Nested archive files must pass the pathname, exclusion, and filename filters before their contents are searched; each contained member is then filtered independently, and results show the full nesting path (for example, `outer.zip!/inner.zip!/notes.md`).
-
-
 
 ## Development and Testing
 
@@ -258,10 +255,3 @@ uv run pytest --cov=ldgrep --cov-report=term-missing \
 
 Commit `coverage-report.md` when you want to update the checked-in snapshot.
 
-
-
-## Results and exit status
-
-Matching lines are displayed with their one-based line numbers. Context lines use a dash after the line number; matching lines use a colon. When color is enabled, each matching occurrence is highlighted. File headings include a clickable terminal file link when the terminal supports OSC 8 hyperlinks.
-
-The command exits with status `0` if at least one matching line is found, or `1` if there are no matches or no supported files. Pressing Ctrl+C stops the search, prints `Interrupted by user`, and exits with status `130`. Invalid arguments and regular expressions are reported by the command-line parser. Files that cannot be read produce warnings on standard error; the search continues with other files. If standard output is redirected while standard error remains connected to a terminal, error messages are also copied to standard output.
