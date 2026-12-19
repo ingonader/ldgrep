@@ -246,7 +246,8 @@ def test_run_marks_filename_parts_with_multiple_case_insensitive_patterns(
     assert ldgrep._run() == 0
 
     captured = capsys.readouterr().out
-    assert f"/<file>sample%20file%3A%40>.<file>md>" in captured
+    assert "/<file>sample%20file%3A%40>" in captured
+    assert "<file>md>" in captured
     assert "<needle>" in captured
 
 

@@ -363,7 +363,7 @@ def test_search_file_prints_matches_and_merged_context(
     assert count == 2
     assert captured.out == (
         "=" * 40 + "\n"
-        f"\r{path.resolve().as_uri()} \n"
+        f"\r\033[1m{path.resolve().as_uri()}\033[0m \n"
         "1- before\n"
         "2: needle one\n"
         "3- between\n"
@@ -394,7 +394,7 @@ def test_search_file_right_aligns_line_numbers_to_document_length(
     assert count == 2
     assert captured.out == (
         "=" * 40 + "\n"
-        f"\r{path.resolve().as_uri()} \n"
+        f"\r\033[1m{path.resolve().as_uri()}\033[0m \n"
         " 1: needle first\n"
         " 2- line 2\n"
         "---\n"
@@ -436,7 +436,7 @@ def test_search_file_limits_regex_hits_without_limiting_context(
     assert count == 1
     assert captured.out == (
         "=" * 40 + "\n"
-        f"\r{path.resolve().as_uri()} \n"
+        f"\r\033[1m{path.resolve().as_uri()}\033[0m \n"
         "1- before\n"
         "2: needle one\n"
         "3- between\n"
@@ -522,7 +522,7 @@ def test_search_file_matches_multiple_lines_and_highlights_each_line(
     assert count == 1
     assert captured.out == (
         "=" * 40 + "\n"
-        f"\r{path.resolve().as_uri()} \n"
+        f"\r\033[1m{path.resolve().as_uri()}\033[0m \n"
         "2: <start>\n"
         "3: <middle>\n"
         "4: <end>\n"
@@ -629,8 +629,9 @@ def test_search_file_formats_archive_member_link(
     assert count == 1
     assert captured.out == (
         "=" * 40 + "\n"
-        f"\r{path.resolve().as_uri().removesuffix('archive.zip')}"
-        "<file>archive>.zip !/folder/<file>member>.txt\n"
+        f"\r\033[1m{path.resolve().as_uri().removesuffix('archive.zip')}"
+        "<file>archive>\033[1m.zip\033[0m "
+        "!/folder/<file>member>.txt\n"
         "1: fake <match>\n"
     )
 

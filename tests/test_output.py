@@ -133,7 +133,9 @@ def test_print_file_prints_separator_and_hyperlink(
     output.print_file(path, "display name")
 
     assert capsys.readouterr().out == (
-        "=" * 12 + "\n" + f"\r{output.hyperlink(path)}display name\n"
+        "=" * 12
+        + "\n"
+        + f"\r\033[1m{output.hyperlink(path)[:-1]}\033[0m display name\n"
     )
 
 
@@ -159,7 +161,7 @@ def test_print_file_respects_disabled_color_for_filename_marks(
     )
 
     assert capsys.readouterr().out == (
-        "=" * 12 + "\n" + f"\r{output.hyperlink(path)}\n"
+        "=" * 12 + "\n" + f"\r\033[1m{output.hyperlink(path)[:-1]}\033[0m \n"
     )
 
 

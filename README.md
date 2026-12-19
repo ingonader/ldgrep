@@ -12,7 +12,7 @@
 
 The tool can search a single file or recursively search directories, and optionally searches within supported archive files like `.zip`, `.7z`, and various `.,tar` files.
 
-Files with matches are displayed as `file:///path/to/file.ext` , which in some terminals (like KDE's `konsole`) is rendered as link to open this file with the system's configured editor. This was my inital motiviation to write this tool, and also the name derives from it ("link to document grep" -- hard to find a *grep name that is not already in use...)
+Files with matches are displayed as `file:///path/to/file.ext`, which in some terminals (like KDE's `konsole`) is rendered as a link to open this file with the system's configured editor. This was my inital motiviation to write this tool, and also the name derives from it ("link to document grep" -- hard to find a *grep name that is not already in use...)
 
 Matches are highlighted, and the tool can display context lines before/after matches, or limit the maximal line length around each match (useful for files with very long lines, to not clutter the results). Line numbers are right-aligned to the width needed for each document. Use `--raw` to omit line numbers and context markers while retaining range separators. Use `--max-docs N` to limit how many matching documents are returned, and `--max-hits N` to limit matches per document. Documents without matches do not count toward the document limit; ordinary files are searched before archive members. Context lines do not count toward the hit limit.
 

@@ -16,6 +16,8 @@ import webcolors
 
 OCR_LOG_LEVEL = 5
 logging.addLevelName(OCR_LOG_LEVEL, "OCR")
+ANSI_BOLD = "\033[1m"
+ANSI_RESET = "\033[0m"
 MARKFILE_COLOR = "\033[34m"
 
 _active_tool_capture: ContextVar[tuple["ToolMessageCollector", str] | None] = (
@@ -437,21 +439,20 @@ def print_file(
     if markfile_patterns and color_enabled:
         uri = link[:-1]
         uri_prefix, _, uri_filename = uri.rpartition("/")
+        uri_reset = f"{reset}{ANSI_BOLD}"
         marked_uri_filename = _highlight_filename(
             link_path.resolve().name,
             markfile_patterns,
             True,
-            reset,
+            uri_reset,
             uri_filename,
             markfile_color,
         )
-        link = (
-            f"{uri_prefix}/"
-            f"{marked_uri_filename} "
-        )
+        link = f"{uri_prefix}/{marked_uri_filename} "
         output_name = _highlight_display_name(
             output_name, markfile_patterns, reset, markfile_color
         )
+    link = f"{ANSI_BOLD}{link[:-1]}{ANSI_RESET} "
     print(f"\r{link}{output_name}")
 
 
