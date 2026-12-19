@@ -57,7 +57,13 @@ def test_config_sets_defaults_and_command_line_overrides_them(
     tmp_path: Path,
 ) -> None:
     config = tmp_path / "ldgrep.toml"
-    config.write_text('ignore_case = true\ncolor = "never"\n', encoding="utf-8")
+    config.write_text(
+        'ignore_case = true\n'
+        'color = "never"\n'
+        'markfile = "document"\n'
+        'markfilecolor = "AliceBlue"\n',
+        encoding="utf-8",
+    )
     document = tmp_path / "document.md"
     document.write_text("NEEDLE\n", encoding="utf-8")
     colors: list[str] = []
@@ -79,7 +85,9 @@ def test_config_sets_defaults_and_command_line_overrides_them(
     assert ldgrep._run() == 0
 
     assert colors == ["always"]
-    assert "NEEDLE" in capsys.readouterr().out
+    captured = capsys.readouterr().out
+    assert "NEEDLE" in captured
+    assert "\033[38;2;240;248;255m" in captured
 
 
 @pytest.mark.parametrize(

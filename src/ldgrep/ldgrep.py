@@ -209,6 +209,7 @@ def _load_config_defaults(parser: ldgrepArgumentParser, argv: list[str]) -> None
     defaults = {}
     for name, value in config.items():
         action = option_actions[name]
+        config_value = value
         if action.nargs == 0:
             valid_type = isinstance(value, bool)
             expected_type = "a boolean"
@@ -232,7 +233,7 @@ def _load_config_defaults(parser: ldgrepArgumentParser, argv: list[str]) -> None
                 f"invalid value for configuration option {name!r}: "
                 f"choose from {', '.join(map(str, action.choices))}"
             )
-        defaults[name] = value
+        defaults[name] = config_value
 
     parser.set_defaults(**defaults)
 
