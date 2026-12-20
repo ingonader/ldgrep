@@ -282,7 +282,7 @@ def test_extract_text_automatically_ocr_standalone_image(
     assert calls == [(b"image bytes", str(image_path), "deu")]
 
 
-@pytest.mark.parametrize("suffix", [".md", ".markdown"])
+@pytest.mark.parametrize("suffix", [".md", ".markdown", ".qmd"])
 def test_extract_text_ocr_markdown_inline_local_images(
     monkeypatch, tmp_path: Path, suffix: str
 ) -> None:
