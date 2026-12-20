@@ -12,6 +12,7 @@ import tempfile
 from urllib.parse import unquote, urlsplit
 import zipfile
 import xml.etree.ElementTree as ET
+from html.parser import HTMLParser
 
 from .file_discovery import SUPPORTED_IMAGE_EXTENSIONS
 from .output import OCR_LOG_LEVEL, capture_pymupdf_diagnostics
@@ -317,7 +318,7 @@ def _parse_markdown_image_destination(
 
 
 def _markdown_image_destinations(text: str) -> Iterator[str]:
-    """Yield destinations from inline Markdown image links.
+    """Yield destinations from inline and reference-style Markdown images.
 
     Args:
         text: Markdown source to scan for image syntax.
@@ -325,6 +326,7 @@ def _markdown_image_destinations(text: str) -> Iterator[str]:
     Yields:
         The URL or path destination for each inline image link.
     """
+    references = _markdown_reference_definitions(text)
     position = 0
     while True:
         image_start = text.find("![", position)
@@ -338,16 +340,99 @@ def _markdown_image_destinations(text: str) -> Iterator[str]:
         if label_end is None or label_end + 1 >= len(text):
             position = image_start + 2
             continue
-        if text[label_end + 1] != "(":
-            position = label_end + 1
+        if text[label_end + 1] == "(":
+            parsed = _parse_markdown_image_destination(text, label_end + 2)
+            if parsed is None:
+                position = label_end + 2
+                continue
+            destination, position = parsed
+            yield destination
             continue
 
-        parsed = _parse_markdown_image_destination(text, label_end + 2)
-        if parsed is None:
-            position = label_end + 2
-            continue
-        destination, position = parsed
-        yield destination
+        if text[label_end + 1] == "[":
+            reference_end = _find_markdown_bracket_end(text, label_end + 1)
+            if reference_end is None:
+                position = label_end + 2
+                continue
+            reference_label = text[label_end + 2:reference_end]
+            position = reference_end + 1
+        else:
+            reference_label = text[image_start + 2:label_end]
+            position = label_end + 1
+
+        reference_label = reference_label.strip() or text[
+            image_start + 2:label_end
+        ].strip()
+        normalized_label = _normalize_markdown_reference_label(reference_label)
+        destination = references.get(normalized_label)
+        if destination is not None:
+            yield destination
+
+
+def _normalize_markdown_reference_label(label: str) -> str:
+    """Normalize a Markdown reference label for case-insensitive matching."""
+    return " ".join(label.split()).casefold()
+
+
+def _markdown_reference_definitions(text: str) -> dict[str, str]:
+    """Parse Markdown reference-style image link definitions.
+
+    Args:
+        text: Markdown source containing optional reference definitions.
+
+    Returns:
+        Mapping from normalized labels to image destinations.
+    """
+    definitions: dict[str, str] = {}
+    definition_pattern = re.compile(
+        r"(?m)^ {0,3}\[((?:\\.|[^\]])+)\]:[ \t]*"
+        r"(?:<([^>\n]+)>|(\S+))(?:[ \t]+(?:"
+        r'"[^"\n]*"|\'[^\'\n]*\'|\([^)\n]*\)))?[ \t]*$'
+    )
+    for match in definition_pattern.finditer(text):
+        label = match.group(1)
+        destination = match.group(2) or match.group(3)
+        normalized_label = _normalize_markdown_reference_label(label)
+        if normalized_label not in definitions:
+            definitions[normalized_label] = destination
+    return definitions
+
+
+class _HtmlImageParser(HTMLParser):
+    """Collect image source attributes from HTML markup."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.sources: list[str] = []
+
+    def handle_starttag(
+        self, tag: str, attrs: list[tuple[str, str | None]]
+    ) -> None:
+        if tag.casefold() != "img":
+            return
+        for name, value in attrs:
+            if name.casefold() == "src" and value:
+                self.sources.append(value)
+                return
+
+    def handle_startendtag(
+        self, tag: str, attrs: list[tuple[str, str | None]]
+    ) -> None:
+        self.handle_starttag(tag, attrs)
+
+
+def _html_image_destinations(text: str) -> Iterator[str]:
+    """Yield src attributes from HTML image tags.
+
+    Args:
+        text: Document source containing possible HTML image tags.
+
+    Yields:
+        The src attribute value for each HTML image.
+    """
+    parser = _HtmlImageParser()
+    parser.feed(text)
+    yield from parser.sources
 
 
 def _rmarkdown_include_graphics_destinations(text: str) -> Iterator[str]:
@@ -452,6 +537,10 @@ def _extract_document_image_ocr(
             lambda destination: unquote(
                 _unescape_markdown_destination(destination)
             ),
+        ),
+        (
+            _html_image_destinations(text),
+            lambda destination: unquote(destination),
         ),
     )
     if path.suffix.lower() == ".rmd":

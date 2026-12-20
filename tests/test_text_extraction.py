@@ -282,7 +282,7 @@ def test_extract_text_automatically_ocr_standalone_image(
     assert calls == [(b"image bytes", str(image_path), "deu")]
 
 
-@pytest.mark.parametrize("suffix", [".md", ".markdown", ".qmd"])
+@pytest.mark.parametrize("suffix", [".md", ".markdown", ".qmd", ".rmd"])
 def test_extract_text_ocr_markdown_inline_local_images(
     monkeypatch, tmp_path: Path, suffix: str
 ) -> None:
@@ -374,6 +374,58 @@ def test_extract_text_ocr_rmd_markdown_and_include_graphics(
         (b"markdown image", str(markdown_image), "deu"),
         (b"r image", str(r_image), "deu"),
         (b"knitr image", str(knitr_image), "deu"),
+    ]
+
+
+@pytest.mark.parametrize("suffix", [".md", ".markdown", ".qmd", ".rmd"])
+def test_extract_text_ocr_markdown_reference_and_html_images(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, suffix: str
+) -> None:
+    document = tmp_path / f"images{suffix}"
+    assets = tmp_path / "assets"
+    assets.mkdir()
+    reference_image = assets / "reference image.png"
+    html_image = assets / "html.jpg"
+    reference_image.write_bytes(b"reference image")
+    html_image.write_bytes(b"html image")
+    document.write_text(
+        "![full][diagram]\n"
+        "![collapsed][]\n"
+        "![shortcut]\n"
+        "<img alt='chart' src='assets/html.jpg'>\n"
+        "<IMG SRC=\"assets/reference%20image.png\" />\n"
+        "\n"
+        "[diagram]: <assets/reference image.png> \"Reference title\"\n"
+        "[collapsed]: assets/reference%20image.png\n"
+        "[shortcut]: assets/html.jpg\n",
+        encoding="utf-8",
+    )
+    calls: list[tuple[bytes, str, str]] = []
+
+    def fake_ocr(image: bytes, source: str, lang: str) -> list[str]:
+        calls.append((image, source, lang))
+        return [Path(source).name]
+
+    monkeypatch.setattr(text_extraction, "_ocr_image", fake_ocr)
+
+    assert text_extraction.extract_text(
+        document, use_ocr=True, ocr_lang="deu"
+    ) == [
+        "![full][diagram]",
+        "![collapsed][]",
+        "![shortcut]",
+        "<img alt='chart' src='assets/html.jpg'>",
+        "<IMG SRC=\"assets/reference%20image.png\" />",
+        "",
+        "[diagram]: <assets/reference image.png> \"Reference title\"",
+        "[collapsed]: assets/reference%20image.png",
+        "[shortcut]: assets/html.jpg",
+        "reference image.png",
+        "html.jpg",
+    ]
+    assert calls == [
+        (b"reference image", str(reference_image), "deu"),
+        (b"html image", str(html_image), "deu"),
     ]
 
 
