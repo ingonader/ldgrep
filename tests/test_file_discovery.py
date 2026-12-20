@@ -71,11 +71,51 @@ def test_get_allowed_extensions_defaults_to_default_formats() -> None:
     allowed_extensions = file_discovery.get_allowed_extensions(None)
 
     assert file_discovery.is_allowed_extension(".md", allowed_extensions)
+    assert file_discovery.is_allowed_extension(".Rmd", allowed_extensions)
+    assert file_discovery.is_allowed_extension(".docbook", allowed_extensions)
     assert file_discovery.is_allowed_extension(".DOCX", allowed_extensions)
     assert file_discovery.is_allowed_extension(".RTF", allowed_extensions)
     assert not file_discovery.is_allowed_extension(".doc", allowed_extensions)
     assert not file_discovery.is_allowed_extension(".py", allowed_extensions)
     assert not file_discovery.is_allowed_extension(".png", allowed_extensions)
+
+
+@pytest.mark.parametrize(
+    "extension",
+    [
+        ".markdown",
+        ".qmd",
+        ".rmd",
+        ".mdx",
+        ".rst",
+        ".adoc",
+        ".asciidoc",
+        ".org",
+        ".textile",
+        ".wiki",
+        ".tex",
+        ".bib",
+        ".typ",
+        ".ipynb",
+        ".eml",
+        ".vtt",
+        ".srt",
+        ".ics",
+        ".djot",
+        ".mediawiki",
+        ".creole",
+        ".dokuwiki",
+        ".muse",
+        ".t2t",
+        ".opml",
+        ".jats",
+        ".docbook",
+    ],
+)
+def test_added_plain_text_extensions_are_defaults(extension: str) -> None:
+    allowed_extensions = file_discovery.get_allowed_extensions(None)
+
+    assert file_discovery.is_allowed_extension(extension, allowed_extensions)
 
 
 @pytest.mark.parametrize("alias", ["allimg", "images", "allimages", "ALLIMAGES"])

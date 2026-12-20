@@ -602,6 +602,47 @@ def test_extract_text_matches_extension_case_insensitively(tmp_path: Path) -> No
     assert text_extraction.extract_text(path) == ["plain text"]
 
 
+@pytest.mark.parametrize(
+    "suffix",
+    [
+        ".markdown",
+        ".qmd",
+        ".Rmd",
+        ".mdx",
+        ".rst",
+        ".adoc",
+        ".asciidoc",
+        ".org",
+        ".textile",
+        ".wiki",
+        ".tex",
+        ".bib",
+        ".typ",
+        ".ipynb",
+        ".eml",
+        ".vtt",
+        ".srt",
+        ".ics",
+        ".djot",
+        ".mediawiki",
+        ".creole",
+        ".dokuwiki",
+        ".muse",
+        ".t2t",
+        ".opml",
+        ".jats",
+        ".docbook",
+    ],
+)
+def test_added_plain_text_extensions_use_text_dispatch(
+    tmp_path: Path, suffix: str
+) -> None:
+    path = tmp_path / f"sample{suffix}"
+    path.write_text("plain text", encoding="utf-8")
+
+    assert text_extraction.extract_text(path, use_ocr=True) == ["plain text"]
+
+
 def test_extract_text_dispatches_rtf(tmp_path: Path) -> None:
     source = tmp_path / "sample.rtf"
     source.write_bytes(br"{\rtf1 RTF dispatch works}")

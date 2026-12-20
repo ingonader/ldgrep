@@ -29,9 +29,39 @@ SUPPORTED_IMAGE_EXTENSIONS = {
     ".webp",
 }
 
-SUPPORTED_EXTENSIONS = {
+PLAIN_TEXT_EXTENSIONS = {
     ".txt",
     ".md",
+    ".markdown",
+    ".qmd",
+    ".rmd",
+    ".mdx",
+    ".rst",
+    ".adoc",
+    ".asciidoc",
+    ".org",
+    ".textile",
+    ".wiki",
+    ".tex",
+    ".bib",
+    ".typ",
+    ".ipynb",
+    ".eml",
+    ".vtt",
+    ".srt",
+    ".ics",
+    ".djot",
+    ".mediawiki",
+    ".creole",
+    ".dokuwiki",
+    ".muse",
+    ".t2t",
+    ".opml",
+    ".jats",
+    ".docbook",
+}
+
+SUPPORTED_EXTENSIONS = PLAIN_TEXT_EXTENSIONS | {
     ".pdf",
     ".doc",
     ".docx",
@@ -46,15 +76,13 @@ SUPPORTED_EXTENSIONS = {
 } | SUPPORTED_IMAGE_EXTENSIONS
 
 DEFAULT_EXTENSIONS = {
-    ".txt",
-    ".md",
     ".pdf",
     ".docx",
     ".rtf",
     ".odt",
     ".odp",
     ".pptx",
-}
+} | PLAIN_TEXT_EXTENSIONS
 
 VALID_FORMATS = {extension.lstrip(".") for extension in SUPPORTED_EXTENSIONS}
 IMAGE_EXTENSION_ALIASES = {"allimg", "images", "allimages"}
