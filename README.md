@@ -10,7 +10,7 @@
 * `.odp`: Open Document Format presentation files (e.g., LibreOffice).
 * `.pptx`: Powerpoint presentation files.
 
-The tool can search a single file or recursively search directories, and optionally searches within supported archive files like `.zip`, `.7z`, and various `.,tar` files.
+The tool can search a single file or recursively search directories, and optionally searches within supported archive files like `.zip`, `.7z`, and various `.tar` files.
 
 Files with matches are displayed as `file:///path/to/file.ext`, which in some terminals (like KDE's `konsole`) is rendered as a link to open this file with the system's configured editor. This was my inital motiviation to write this tool, and also the name derives from it ("link to document grep" -- hard to find a *grep name that is not already in use...)
 
