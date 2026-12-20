@@ -139,7 +139,7 @@ def test_print_file_prints_separator_and_hyperlink(
     )
 
 
-def test_print_file_respects_disabled_color_for_filename_marks(
+def test_print_file_respects_disabled_color_for_path_marks(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
     tmp_path: Path,
@@ -150,7 +150,7 @@ def test_print_file_respects_disabled_color_for_filename_marks(
         "get_terminal_size",
         lambda fallback: SimpleNamespace(columns=12),
     )
-    monkeypatch.setattr(output, "MARKFILE_COLOR", "<file>")
+    monkeypatch.setattr(output, "MARKPATH_COLOR", "<file>")
 
     output.print_file(
         path,

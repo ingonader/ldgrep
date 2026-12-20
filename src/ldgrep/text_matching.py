@@ -250,8 +250,8 @@ def search_file(
     ocr_lang: str = "eng+deu",
     max_hits: int | None = None,
     raw: bool = False,
-    markfile_patterns: list[re.Pattern[str]] | None = None,
-    markfile_color: str | None = None,
+    markpath_patterns: list[re.Pattern[str]] | None = None,
+    markpath_color: str | None = None,
 ) -> int:
     """Extract, search, and print a file's matching lines and context.
 
@@ -275,8 +275,8 @@ def search_file(
         ocr_lang: Tesseract language code or `+`-separated language codes.
         max_hits: Optional maximum number of individual regex matches to display.
         raw: Whether to omit line numbers and context markers from displayed lines.
-        markfile_patterns: Optional regexes used to color filename components.
-        markfile_color: Optional color override for filename matches.
+        markpath_patterns: Optional regexes used to color the displayed path.
+        markpath_color: Optional color override for path matches.
 
     Returns:
         Number of individual regex matches found, or zero if extraction fails
@@ -416,10 +416,10 @@ def search_file(
     print_file(
         link_path or path,
         output_name,
-        markfile_patterns,
+        markpath_patterns,
         color_enabled=bool(red),
         reset=reset,
-        markfile_color=markfile_color,
+        markpath_color=markpath_color,
     )
 
     line_number_width = len(str(len(lines)))

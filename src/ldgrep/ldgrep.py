@@ -361,23 +361,24 @@ def _run() -> int:
     )
 
     parser.add_argument(
-        "--markfile",
+        "--markpath",
         default=None,
         metavar="REGEX",
         help=(
-            "A regular expression matched against filename components in the "
-            "displayed file label. Use '|' for alternatives. Matching parts "
-            "are colored separately from content matches. There are no defaults."
+            "A regular expression matched against the fully qualified path "
+            "in the displayed file label, excluding the file:// prefix. Use "
+            "'|' for alternatives. Matching parts are colored separately "
+            "from content matches. There are no defaults."
         ),
     )
 
     parser.add_argument(
-        "--markfilecolor",
+        "--markpathcolor",
         type=parse_color,
         default=None,
         metavar="COLOR",
         help=(
-            "Set the --markfile highlight color using a CSS color name or "
+            "Set the --markpath highlight color using a CSS color name or "
             "#RGB/#RRGGBB hexadecimal value. Default: terminal blue."
         ),
     )
@@ -428,7 +429,7 @@ def _run() -> int:
         help=(
             "Ignore case in the content pattern, file-name pattern, and "
             + "directory pathname-inclusion and exclusion patterns, as well "
-            + "as --markfile patterns."
+            + "as --markpath patterns."
         ),
     )
 
@@ -724,17 +725,17 @@ def _run() -> int:
     except re.error as exc:
         parser.error(f"Invalid pathname inclusion regular expression: {exc}")
 
-    markfile_patterns = []
-    if args.markfile is not None:
+    markpath_patterns = []
+    if args.markpath is not None:
         try:
-            markfile_pattern = compile_single_regex(
-                args.markfile,
+            markpath_pattern = compile_single_regex(
+                args.markpath,
                 re.IGNORECASE if args.ignore_case else 0,
             )
-            if markfile_pattern is not None:
-                markfile_patterns = [markfile_pattern]
+            if markpath_pattern is not None:
+                markpath_patterns = [markpath_pattern]
         except re.error as exc:
-            parser.error(f"Invalid markfile regular expression: {exc}")
+            parser.error(f"Invalid markpath regular expression: {exc}")
 
     excluded_paths: set[str] = set()
     excluded_path_patterns: dict[str, str] = {}
@@ -965,19 +966,19 @@ def _run() -> int:
             return {"raw": True}
         return {}
 
-    def search_markfile_options() -> dict[str, object]:
-        """Return filename-marking patterns when the user supplied any.
+    def search_markpath_options() -> dict[str, object]:
+        """Return path-marking patterns when the user supplied any.
 
         Returns:
-            Markfile patterns and an optional color override, or an empty
-            mapping when filename marking is disabled.
+            Markpath patterns and an optional color override, or an empty
+            mapping when path marking is disabled.
         """
-        if markfile_patterns:
+        if markpath_patterns:
             options: dict[str, object] = {
-                "markfile_patterns": markfile_patterns,
+                "markpath_patterns": markpath_patterns,
             }
-            if args.markfilecolor is not None:
-                options["markfile_color"] = args.markfilecolor
+            if args.markpathcolor is not None:
+                options["markpath_color"] = args.markpathcolor
             return options
         return {}
 
@@ -997,7 +998,7 @@ def _run() -> int:
                 **search_ocr_options(path),
                 **search_display_options(),
                 **search_hit_options(),
-                **search_markfile_options(),
+                **search_markpath_options(),
             )
         total_hits += hits
         if hits:
@@ -1073,7 +1074,7 @@ def _run() -> int:
                                 **search_ocr_options(member_path),
                                 **search_display_options(),
                                 **search_hit_options(),
-                                **search_markfile_options(),
+                                **search_markpath_options(),
                             )
                             total_hits += member_hits
                             if member_hits:

@@ -61,8 +61,8 @@ def test_config_sets_defaults_and_command_line_overrides_them(
         'i = true\n'
         'c = "never"\n'
         "B = 1\n"
-        'markfile = "document"\n'
-        'markfilecolor = "AliceBlue"\n',
+        'markpath = "document"\n'
+        'markpathcolor = "AliceBlue"\n',
         encoding="utf-8",
     )
     document = tmp_path / "document.md"
@@ -154,11 +154,11 @@ def test_run_reports_missing_config_file(
             "Invalid pathname inclusion regular expression:",
         ),
         (
-            ["needle", "input", "--markfile", "["],
-            "Invalid markfile regular expression:",
+            ["needle", "input", "--markpath", "["],
+            "Invalid markpath regular expression:",
         ),
         (
-            ["needle", "input", "--markfilecolor", "not-a-color"],
+            ["needle", "input", "--markpathcolor", "not-a-color"],
             "expected a CSS color name",
         ),
         (
@@ -309,20 +309,20 @@ def test_run_searches_ordinary_files_with_parsed_options(
     assert "Searched 2 files (archives excluded by user)." in captured.out
 
 
-def test_run_marks_filename_using_one_case_insensitive_regex(
+def test_run_marks_fully_qualified_display_path_case_insensitively(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
     tmp_path: Path,
 ) -> None:
     path = tmp_path / "sample,file:@.md"
     path.write_text("needle\n", encoding="utf-8")
-    monkeypatch.setattr(output, "MARKFILE_COLOR", "<file>")
+    monkeypatch.setattr(output, "MARKPATH_COLOR", "<file>")
     _prepare_cli(
         monkeypatch,
         "needle",
         str(path),
-        "--markfile",
-        "SAMPLE,FILE:@|MD",
+        "--markpath",
+        f"file://|{tmp_path.name}|SAMPLE%2CFILE%3A%40|MD",
         "--ignore-case",
         "--color",
         "always",
@@ -331,12 +331,14 @@ def test_run_marks_filename_using_one_case_insensitive_regex(
     assert ldgrep._run() == 0
 
     captured = capsys.readouterr().out
+    assert f"<file>{tmp_path.name}>\033[1m/" in captured
     assert "/<file>sample%2Cfile%3A%40>" in captured
     assert "<file>md>" in captured
     assert "<needle>" in captured
+    assert "\033[1m<file>file://" not in captured
 
 
-def test_run_uses_requested_markfile_color(
+def test_run_uses_requested_markpath_color(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
     tmp_path: Path,
@@ -347,9 +349,9 @@ def test_run_uses_requested_markfile_color(
         monkeypatch,
         "needle",
         str(path),
-        "--markfile",
+        "--markpath",
         "sample",
-        "--markfilecolor",
+        "--markpathcolor",
         "tomato",
         "--color",
         "always",

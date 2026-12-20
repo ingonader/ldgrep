@@ -3,13 +3,11 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 import logging
-import os
 import re
 import shutil
 import sys
 from pathlib import Path
 from types import ModuleType
-from urllib.parse import quote_from_bytes
 import warnings
 
 import webcolors
@@ -18,7 +16,7 @@ OCR_LOG_LEVEL = 5
 logging.addLevelName(OCR_LOG_LEVEL, "OCR")
 ANSI_BOLD = "\033[1m"
 ANSI_RESET = "\033[0m"
-MARKFILE_COLOR = "\033[34m"
+MARKPATH_COLOR = "\033[34m"
 
 _active_tool_capture: ContextVar[tuple["ToolMessageCollector", str] | None] = (
     ContextVar("active_tool_capture", default=None)
@@ -329,38 +327,23 @@ def highlight_match_spans(
     return "".join(highlighted)
 
 
-def _highlight_filename(
-    filename: str,
+def _matching_spans(
+    text: str,
     patterns: list[re.Pattern[str]],
-    color_enabled: bool,
-    reset: str,
-    displayed_filename: str | None = None,
-    markfile_color: str | None = None,
-) -> str:
-    """Apply markfile patterns to a filename component.
+) -> list[tuple[int, int]]:
+    """Return merged match spans for path-marking patterns.
 
     Args:
-        filename: The unescaped filename text used for regex matching.
+        text: Displayed path text to search.
         patterns: Compiled regexes used to locate matching parts.
-        color_enabled: Whether terminal color output is enabled.
-        reset: ANSI reset sequence used to end each color span.
-        displayed_filename: Optional encoded filename text shown in the URI.
-        markfile_color: Optional color override; defaults to `MARKFILE_COLOR`.
 
     Returns:
-        The filename with matching parts wrapped in the markfile color.
+        Sorted, non-overlapping match spans.
     """
-    if not patterns or not color_enabled:
-        return (
-            displayed_filename
-            if displayed_filename is not None
-            else filename
-        )
-
     spans = sorted(
         (match.start(), match.end())
         for pattern in patterns
-        for match in pattern.finditer(filename)
+        for match in pattern.finditer(text)
     )
     merged_spans: list[tuple[int, int]] = []
     for start, end in spans:
@@ -371,56 +354,16 @@ def _highlight_filename(
             )
         else:
             merged_spans.append((start, end))
-
-    if displayed_filename is not None:
-        merged_spans = [
-            (
-                len(quote_from_bytes(os.fsencode(filename[:start]), safe="/")),
-                len(quote_from_bytes(os.fsencode(filename[:end]), safe="/")),
-            )
-            for start, end in merged_spans
-        ]
-        filename = displayed_filename
-
-    return highlight_match_spans(
-        filename, merged_spans, markfile_color or MARKFILE_COLOR, reset
-    )
-
-
-def _highlight_display_name(
-    display_name: str,
-    patterns: list[re.Pattern[str]],
-    reset: str,
-    markfile_color: str | None,
-) -> str:
-    """Mark filename components in an archive-member display name.
-
-    Args:
-        display_name: Display path containing archive members.
-        patterns: Compiled regexes used to locate matching filename parts.
-        reset: ANSI reset sequence used to end each color span.
-        markfile_color: Optional color override; defaults to `MARKFILE_COLOR`.
-
-    Returns:
-        The display name with matching filename parts colored.
-    """
-    sections = []
-    for section in display_name.split("!/"):
-        components = section.split("/")
-        components[-1] = _highlight_filename(
-            components[-1], patterns, True, reset, markfile_color=markfile_color
-        )
-        sections.append("/".join(components))
-    return "!/".join(sections)
+    return merged_spans
 
 
 def print_file(
     link_path: Path,
     output_name: str,
-    markfile_patterns: list[re.Pattern[str]] | None = None,
+    markpath_patterns: list[re.Pattern[str]] | None = None,
     color_enabled: bool = False,
     reset: str = "",
-    markfile_color: str | None = None,
+    markpath_color: str | None = None,
 ) -> None:
     """Print a terminal-width separator followed by a file's display label.
 
@@ -428,30 +371,44 @@ def print_file(
         link_path: Path used for the displayed file hyperlink.
         output_name: Optional name appended to the hyperlink, as for archive
             members.
-        markfile_patterns: Optional regexes used to color filename components.
-        color_enabled: Whether filename coloring is enabled.
+        markpath_patterns: Optional regexes used to color displayed path text.
+        color_enabled: Whether path coloring is enabled.
         reset: ANSI reset sequence used to end each color span.
-        markfile_color: Optional color override; defaults to `MARKFILE_COLOR`.
+        markpath_color: Optional color override; defaults to `MARKPATH_COLOR`.
     """
     terminal_width = shutil.get_terminal_size(fallback=(80, 24)).columns
     print("=" * terminal_width)
     link = hyperlink(link_path)
-    if markfile_patterns and color_enabled:
+    if markpath_patterns and color_enabled:
         uri = link[:-1]
-        uri_prefix, _, uri_filename = uri.rpartition("/")
-        uri_reset = f"{reset}{ANSI_BOLD}"
-        marked_uri_filename = _highlight_filename(
-            link_path.resolve().name,
-            markfile_patterns,
-            True,
-            uri_reset,
-            uri_filename,
-            markfile_color,
+        uri_scheme = "file://"
+        uri_path = uri[len(uri_scheme) :]
+        displayed_path = f"{uri_path}{output_name}"
+        uri_path_length = len(uri_path)
+        spans = _matching_spans(displayed_path, markpath_patterns)
+        uri_spans = [
+            (start, min(end, uri_path_length))
+            for start, end in spans
+            if start < uri_path_length
+        ]
+        output_spans = [
+            (max(start, uri_path_length) - uri_path_length, end - uri_path_length)
+            for start, end in spans
+            if end > uri_path_length
+        ]
+        marked_uri_path = highlight_match_spans(
+            uri_path,
+            uri_spans,
+            markpath_color or MARKPATH_COLOR,
+            f"{reset}{ANSI_BOLD}",
         )
-        link = f"{uri_prefix}/{marked_uri_filename} "
-        output_name = _highlight_display_name(
-            output_name, markfile_patterns, reset, markfile_color
+        output_name = highlight_match_spans(
+            output_name,
+            output_spans,
+            markpath_color or MARKPATH_COLOR,
+            reset,
         )
+        link = f"{uri_scheme}{marked_uri_path} "
     link = f"{ANSI_BOLD}{link[:-1]}{ANSI_RESET} "
     print(f"\r{link}{output_name}")
 
