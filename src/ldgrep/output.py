@@ -414,6 +414,83 @@ def _html_text(text: str) -> str:
     return "".join(rendered)
 
 
+def _ansi_runs(text: str) -> list[tuple[str, bool, str | None]]:
+    """Split text into plain text and ANSI bold/color runs."""
+    runs: list[tuple[str, bool, str | None]] = []
+    bold = False
+    color: str | None = None
+    last_end = 0
+    ansi = re.compile(r"\033\[([0-9;]*)m")
+
+    for match in ansi.finditer(text):
+        value = text[last_end : match.start()]
+        if value:
+            runs.append((value, bold, color))
+        codes = [int(code) if code else 0 for code in match.group(1).split(";")]
+        index = 0
+        while index < len(codes):
+            code = codes[index]
+            if code == 0:
+                bold = False
+                color = None
+            elif code == 1:
+                bold = True
+            elif 30 <= code <= 37:
+                color = {
+                    30: "#000000",
+                    31: "#ff0000",
+                    32: "#008000",
+                    33: "#808000",
+                    34: "#0000ff",
+                    35: "#800080",
+                    36: "#008080",
+                    37: "#c0c0c0",
+                }[code]
+            elif code == 38 and codes[index + 1 : index + 2] == [2]:
+                if index + 4 < len(codes):
+                    color = "#{:02x}{:02x}{:02x}".format(*codes[index + 2 : index + 5])
+                    index += 4
+            index += 1
+        last_end = match.end()
+    value = text[last_end:]
+    if value:
+        runs.append((value, bold, color))
+    return runs
+
+
+def _markdown_file_label(line: str) -> str:
+    """Convert a captured file label into a Markdown link."""
+    runs = _ansi_runs(line.replace("\r", "").strip())
+    plain = "".join(value for value, _, _ in runs)
+    uri_match = re.search(r"file://[^\s]+", plain)
+    if uri_match is None:
+        return escape(plain)
+
+    uri = uri_match.group()
+    markpath_spans: list[tuple[int, int]] = []
+    offset = 0
+    for value, _, color in runs:
+        run_end = offset + len(value)
+        if color is not None:
+            markpath_spans.append((offset, run_end))
+        offset = run_end
+
+    rendered: list[str] = []
+    position = 0
+    for start, end in markpath_spans:
+        if start > position:
+            rendered.append(escape(plain[position:start]))
+        rendered.append(f"=={escape(plain[start:end])}==")
+        position = end
+    if position < len(plain):
+        rendered.append(escape(plain[position:]))
+
+    label = "".join(rendered)
+    if not label:
+        label = escape(plain)
+    return f"[{label}]({uri})"
+
+
 def write_html_output(path: Path, text: str) -> None:
     """Write captured terminal output as a styled, linked HTML document."""
     title = escape(path.name)
@@ -435,16 +512,62 @@ def write_html_output(path: Path, text: str) -> None:
 
 
 def write_markdown_output(path: Path, text: str) -> None:
-    """Write captured output as Markdown with embedded HTML for styling.
-
-    The raw HTML block preserves the terminal layout, color spans, and file
-    links when rendered by a Markdown viewer.
+    """Write captured output as Markdown with HTML for extracted text.
 
     Args:
         path: Destination Markdown filename.
         text: Captured terminal output.
     """
-    document = f'<pre style="white-space:pre-wrap">{_html_text(text)}</pre>\n'
+    lines = text.replace("\r", "").splitlines()
+    document_indexes: list[int] = []
+    for index, line in enumerate(lines[:-1]):
+        is_separator = bool(re.fullmatch(r"=+", line.strip())) or (
+            line.strip() == "---"
+        )
+        if is_separator and "file://" in lines[index + 1]:
+            document_indexes.append(index)
+
+    preamble_lines = lines[: document_indexes[0]] if document_indexes else lines
+    document_parts: list[str] = []
+    if preamble_lines:
+        preamble = "\n".join(preamble_lines).strip("\n")
+        if preamble:
+            document_parts.append(f"```\n{escape(preamble)}\n```")
+
+    final_summaries: list[str] = []
+    for document_index_position, separator_index in enumerate(document_indexes):
+        document_parts.append("---")
+        document_parts.append(_markdown_file_label(lines[separator_index + 1]))
+
+        block_start = separator_index + 2
+        block_end = (
+            document_indexes[document_index_position + 1]
+            if document_index_position + 1 < len(document_indexes)
+            else len(lines)
+        )
+        block_lines = lines[block_start:block_end]
+        extracted_lines = [
+            line
+            for line in block_lines
+            if not re.match(r"Searched \d+ files\b", line)
+        ]
+        for line in block_lines:
+            if re.match(r"Searched \d+ files\b", line):
+                final_summaries.append(line)
+
+        extracted = "\n".join(extracted_lines).strip("\n")
+        if extracted:
+            document_parts.append(f"<pre>{_html_text(extracted)}</pre>")
+
+    if not document_indexes:
+        extracted = text.replace("\r", "").strip("\n")
+        if extracted:
+            document_parts.append(f"<pre>{_html_text(extracted)}</pre>")
+    if final_summaries:
+        document_parts.append("\n".join(escape(line) for line in final_summaries))
+    document = "\n\n".join(part for part in document_parts if part)
+    if document:
+        document += "\n"
     path.write_text(document, encoding="utf-8")
 
 

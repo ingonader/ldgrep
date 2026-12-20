@@ -455,10 +455,17 @@ def test_run_writes_markdown_with_colored_clickable_file_link(
 
     markdown_output = output_file.read_text(encoding="utf-8")
     file_uri = document.resolve().as_uri()
-    assert markdown_output.startswith('<pre style="white-space:pre-wrap">')
-    assert f'<a href="{file_uri}">' in markdown_output
-    assert "color: #0000ff" in markdown_output
+    assert markdown_output.startswith("```\nMatched extentions in candidate files:")
+    assert "\n```\n\n---\n" in markdown_output
+    assert "\nSearching 1 candidate files..." in markdown_output
+    assert "\n\n---\n" in markdown_output
+    assert "==marked==%20document.md" in markdown_output
+    assert f"]({file_uri})" in markdown_output
+    assert "==marked==" in markdown_output
     assert "color: #ff0000" in markdown_output
+    assert "<pre>" in markdown_output
+    assert "</pre>" in markdown_output
+    assert "<a " not in markdown_output
     assert "needle" in markdown_output
 
 
