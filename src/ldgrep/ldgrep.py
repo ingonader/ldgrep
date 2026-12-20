@@ -36,17 +36,41 @@ from .regex_utils import (
 )
 from .output import (
     OCR_LOG_LEVEL,
+    OutputCapture,
     print_error,
     progress_enabled,
     show_search_progress,
     configure_colors,
     parse_color as convert_color,
+    write_html_output,
+    write_markdown_output,
     ToolMessageCollector,
     report_tool_message,
 )
 from .text_matching import compile_search_pattern, search_file
 
 _logging_handler: logging.Handler | None = None
+_output_path: Path | None = None
+_output_capture: OutputCapture | None = None
+
+
+def parse_output_filename(value: str) -> str:
+    """Validate that an output filename requests a supported format.
+
+    Args:
+        value: Output filename supplied on the command line.
+
+    Returns:
+        The unchanged filename when its extension selects HTML output.
+
+    Raises:
+        argparse.ArgumentTypeError: If the filename extension is unsupported.
+    """
+    if Path(value).suffix.lower() not in {".html", ".htm", ".md"}:
+        raise argparse.ArgumentTypeError(
+            "supported output formats are HTML (.html, .htm) and Markdown (.md)"
+        )
+    return value
 
 
 def configure_logging(level: str = "WARNING") -> None:
@@ -247,7 +271,7 @@ def _load_config_defaults(parser: ldgrepArgumentParser, argv: list[str]) -> None
     parser.set_defaults(**defaults)
 
 
-def _run() -> int:
+def _run_impl() -> int:
     """Run the command-line document search and return its process status.
 
     The command parses search options, discovers matching documents and
@@ -278,6 +302,17 @@ def _run() -> int:
             "Load option defaults from a TOML configuration file. "
             + "Specifying options explicitly (via the flags listed below) "
             + "overrides these defaults."
+        ),
+    )
+
+    parser.add_argument(
+        "-o",
+        "--output",
+        type=parse_output_filename,
+        metavar="FILENAME",
+        help=(
+            "Also write the search output to an HTML (.html, .htm) or "
+            "Markdown (.md) file."
         ),
     )
 
@@ -644,6 +679,10 @@ def _run() -> int:
 
     # Parse and normalize command-line options before discovering input files.
     args = parser.parse_args()
+    global _output_path
+    _output_path = Path(args.output) if args.output is not None else None
+    if _output_path is not None and _output_capture is not None:
+        _output_capture.start_capture()
     configure_logging(args.log_level)
     tool_messages = ToolMessageCollector(args.tool_warnings, args.tool_errors)
 
@@ -1117,6 +1156,27 @@ def _run() -> int:
         print(f"Searched {files_searched} files (archives excluded by user).")
 
     return 0 if total_hits else 1
+
+
+def _run() -> int:
+    """Run the application while optionally capturing stdout for HTML output."""
+    global _output_capture, _output_path
+    _output_path = None
+    original_stdout = sys.stdout
+    captured_stdout = OutputCapture(original_stdout)
+    _output_capture = captured_stdout
+    sys.stdout = captured_stdout
+    try:
+        return _run_impl()
+    finally:
+        sys.stdout = original_stdout
+        _output_capture = None
+        if _output_path is not None:
+            output_text = captured_stdout.getvalue()
+            if _output_path.suffix.lower() == ".md":
+                write_markdown_output(_output_path, output_text)
+            else:
+                write_html_output(_output_path, output_text)
 
 
 def main() -> int:

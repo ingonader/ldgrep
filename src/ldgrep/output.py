@@ -2,12 +2,14 @@ from collections import Counter, defaultdict
 from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
+from html import escape
 import logging
 import re
 import shutil
 import sys
 from pathlib import Path
 from types import ModuleType
+from typing import TextIO
 import warnings
 
 import webcolors
@@ -293,6 +295,157 @@ def hyperlink(path: Path) -> str:
     """Format a file path as a file-URI label for search output."""
     uri = path.resolve().as_uri()
     return f"{uri} "
+
+
+class OutputCapture:
+    """Mirror stdout while retaining its text for an optional output file."""
+
+    def __init__(self, stream: TextIO) -> None:
+        self.stream = stream
+        self.parts: list[str] = []
+        self.capture_enabled = False
+
+    def write(self, text: str) -> int:
+        """Write text to the original stream and retain it for HTML output."""
+        if self.capture_enabled:
+            self.parts.append(text)
+        return self.stream.write(text)
+
+    def start_capture(self) -> None:
+        """Retain subsequent writes for HTML output."""
+        self.capture_enabled = True
+
+    def flush(self) -> None:
+        """Flush the original standard-output stream."""
+        self.stream.flush()
+
+    def isatty(self) -> bool:
+        """Return whether the original standard-output stream is a terminal."""
+        return self.stream.isatty()
+
+    def getvalue(self) -> str:
+        """Return all text written through this capture."""
+        return "".join(self.parts)
+
+
+def _html_text(text: str) -> str:
+    """Convert ANSI-styled terminal output to an HTML fragment."""
+    runs: list[tuple[str, bool, str | None]] = []
+    bold = False
+    color: str | None = None
+    last_end = 0
+    ansi = re.compile(r"\033\[([0-9;]*)m")
+
+    def append_plain(value: str) -> None:
+        if value:
+            runs.append((value, bold, color))
+
+    for match in ansi.finditer(text):
+        append_plain(text[last_end : match.start()])
+        codes = [int(code) if code else 0 for code in match.group(1).split(";")]
+        index = 0
+        while index < len(codes):
+            code = codes[index]
+            if code == 0:
+                bold = False
+                color = None
+            elif code == 1:
+                bold = True
+            elif 30 <= code <= 37:
+                color = {
+                    30: "#000000",
+                    31: "#ff0000",
+                    32: "#008000",
+                    33: "#808000",
+                    34: "#0000ff",
+                    35: "#800080",
+                    36: "#008080",
+                    37: "#c0c0c0",
+                }[code]
+            elif code == 38 and codes[index + 1 : index + 2] == [2]:
+                if index + 4 < len(codes):
+                    color = "#{:02x}{:02x}{:02x}".format(*codes[index + 2 : index + 5])
+                    index += 4
+            index += 1
+        last_end = match.end()
+    append_plain(text[last_end:])
+
+    content = "".join(value for value, _, _ in runs)
+    links = [
+        (match.start(), match.end(), match.group())
+        for match in re.finditer(r"file://[^\s]+", content)
+    ]
+
+    rendered: list[str] = []
+    content_offset = 0
+    link_index = 0
+    for run, run_bold, run_color in runs:
+        run_end = content_offset + len(run)
+        position = content_offset
+        while position < run_end:
+            while link_index < len(links) and links[link_index][1] <= position:
+                link_index += 1
+            active_link = (
+                links[link_index]
+                if link_index < len(links)
+                and links[link_index][0] <= position < links[link_index][1]
+                else None
+            )
+            if active_link is not None:
+                end = min(run_end, active_link[1])
+            elif link_index < len(links) and links[link_index][0] < run_end:
+                end = links[link_index][0]
+            else:
+                end = run_end
+
+            value = escape(content[position:end].replace("\r", ""))
+            style = []
+            if run_color is not None:
+                style.append(f"color: {run_color}")
+            if run_bold:
+                style.append("font-weight: bold")
+            if style:
+                value = f'<span style="{"; ".join(style)}">{value}</span>'
+            if active_link is not None:
+                value = f'<a href="{escape(active_link[2], quote=True)}">{value}</a>'
+            rendered.append(value)
+            position = end
+        content_offset = run_end
+    return "".join(rendered)
+
+
+def write_html_output(path: Path, text: str) -> None:
+    """Write captured terminal output as a styled, linked HTML document."""
+    title = escape(path.name)
+    document = (
+        "<!doctype html>\n"
+        '<html lang="en">\n'
+        "<head>\n"
+        '<meta charset="utf-8">\n'
+        f"<title>{title}</title>\n"
+        "<style>body{font-family:monospace}pre{white-space:pre-wrap}"
+        "a{color:inherit;text-decoration:underline}</style>\n"
+        "</head>\n"
+        "<body>\n"
+        f"<pre>{_html_text(text)}</pre>\n"
+        "</body>\n"
+        "</html>\n"
+    )
+    path.write_text(document, encoding="utf-8")
+
+
+def write_markdown_output(path: Path, text: str) -> None:
+    """Write captured output as Markdown with embedded HTML for styling.
+
+    The raw HTML block preserves the terminal layout, color spans, and file
+    links when rendered by a Markdown viewer.
+
+    Args:
+        path: Destination Markdown filename.
+        text: Captured terminal output.
+    """
+    document = f'<pre style="white-space:pre-wrap">{_html_text(text)}</pre>\n'
+    path.write_text(document, encoding="utf-8")
 
 
 def highlight_match_spans(
