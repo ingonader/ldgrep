@@ -328,6 +328,55 @@ def test_extract_text_ocr_markdown_inline_local_images(
     ]
 
 
+def test_extract_text_ocr_rmd_markdown_and_include_graphics(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    rmd_path = tmp_path / "report.Rmd"
+    assets_path = tmp_path / "assets"
+    assets_path.mkdir()
+    markdown_image = assets_path / "markdown.png"
+    r_image = assets_path / "r plot.jpg"
+    knitr_image = assets_path / "knitr.webp"
+    markdown_image.write_bytes(b"markdown image")
+    r_image.write_bytes(b"r image")
+    knitr_image.write_bytes(b"knitr image")
+    rmd_path.write_text(
+        "![Markdown](assets/markdown.png)\n"
+        "```{r}\n"
+        "include_graphics(path = 'assets/r plot.jpg')\n"
+        "knitr::include_graphics(\"assets/knitr.webp\")\n"
+        "include_graphics(\"assets/markdown.png\")\n"
+        "```\n",
+        encoding="utf-8",
+    )
+    calls: list[tuple[bytes, str, str]] = []
+
+    def fake_ocr(image: bytes, source: str, lang: str) -> list[str]:
+        calls.append((image, source, lang))
+        return [Path(source).name]
+
+    monkeypatch.setattr(text_extraction, "_ocr_image", fake_ocr)
+
+    assert text_extraction.extract_text(
+        rmd_path, use_ocr=True, ocr_lang="deu"
+    ) == [
+        "![Markdown](assets/markdown.png)",
+        "```{r}",
+        "include_graphics(path = 'assets/r plot.jpg')",
+        "knitr::include_graphics(\"assets/knitr.webp\")",
+        "include_graphics(\"assets/markdown.png\")",
+        "```",
+        "markdown.png",
+        "r plot.jpg",
+        "knitr.webp",
+    ]
+    assert calls == [
+        (b"markdown image", str(markdown_image), "deu"),
+        (b"r image", str(r_image), "deu"),
+        (b"knitr image", str(knitr_image), "deu"),
+    ]
+
+
 def test_extract_text_ocr_markdown_images_with_special_filenames(
     monkeypatch, tmp_path: Path
 ) -> None:

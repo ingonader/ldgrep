@@ -1,5 +1,5 @@
 from contextlib import contextmanager
-from collections.abc import Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from contextvars import ContextVar
 from dataclasses import dataclass
 import logging
@@ -350,6 +350,55 @@ def _markdown_image_destinations(text: str) -> Iterator[str]:
         yield destination
 
 
+def _rmarkdown_include_graphics_destinations(text: str) -> Iterator[str]:
+    """Yield image destinations from R Markdown include_graphics calls.
+
+    Args:
+        text: R Markdown source to scan for include_graphics calls.
+
+    Yields:
+        The quoted or unquoted path passed to include_graphics.
+    """
+    call_pattern = re.compile(
+        r"(?<![\w.])(?:knitr\s*::\s*)?include_graphics\s*\("
+    )
+    for match in call_pattern.finditer(text):
+        position = match.end()
+        while position < len(text) and text[position].isspace():
+            position += 1
+
+        path_match = re.match(r"path\s*=", text[position:])
+        if path_match:
+            position += path_match.end()
+            while position < len(text) and text[position].isspace():
+                position += 1
+
+        if position >= len(text):
+            continue
+
+        quote = text[position]
+        if quote in {"'", '"'}:
+            position += 1
+            destination_start = position
+            while position < len(text):
+                if text[position] == "\\":
+                    position += 2
+                    continue
+                if text[position] == quote:
+                    yield text[destination_start:position]
+                    break
+                position += 1
+        else:
+            destination_start = position
+            while position < len(text):
+                if text[position] in {",", ")"} or text[position].isspace():
+                    break
+                position += 1
+            destination = text[destination_start:position].strip()
+            if destination:
+                yield destination
+
+
 def _unescape_markdown_destination(destination: str) -> str:
     """Unescape Markdown-escaped ASCII punctuation in a link destination."""
     unescaped = []
@@ -366,31 +415,100 @@ def _unescape_markdown_destination(destination: str) -> str:
     return "".join(unescaped)
 
 
-def _extract_markdown_image_ocr(
+def _unescape_r_string_destination(destination: str) -> str:
+    """Unescape backslashes used to quote characters in R string literals."""
+    unescaped = []
+    position = 0
+    while position < len(destination):
+        if (
+            destination[position] == "\\"
+            and position + 1 < len(destination)
+            and destination[position + 1] in {"\\", "'", '"'}
+        ):
+            position += 1
+        unescaped.append(destination[position])
+        position += 1
+    return "".join(unescaped)
+
+
+def _extract_document_image_ocr(
     path: Path, text: str, ocr_lang: str
 ) -> list[str]:
-    """OCR images referenced from inline Markdown image syntax.
+    """OCR images referenced from Markdown and R Markdown markup.
 
     Args:
-        path: Markdown file containing the image references.
-        text: Markdown source to scan for image links.
+        path: Document file containing the image references.
+        text: Document source to scan for image links.
         ocr_lang: Tesseract language code or `+`-separated language codes.
 
     Returns:
         OCR text recovered from any supported referenced local image files.
     """
+    destination_sources: tuple[
+        tuple[Iterator[str], Callable[[str], str]], ...
+    ] = (
+        (
+            _markdown_image_destinations(text),
+            lambda destination: unquote(
+                _unescape_markdown_destination(destination)
+            ),
+        ),
+    )
+    if path.suffix.lower() == ".rmd":
+        destination_sources += (
+            (
+                _rmarkdown_include_graphics_destinations(text),
+                lambda destination: unquote(
+                    _unescape_r_string_destination(destination)
+                ),
+            ),
+        )
+    return _extract_referenced_image_ocr(
+        path, destination_sources, ocr_lang
+    )
+
+
+def _extract_referenced_image_ocr(
+    path: Path,
+    destination_sources: tuple[
+        tuple[Iterator[str], Callable[[str], str]], ...
+    ],
+    ocr_lang: str,
+) -> list[str]:
+    """Resolve and OCR unique local images from markup destinations.
+
+    Args:
+        path: Document file whose directory is the base for relative paths.
+        destination_sources: Destination iterators paired with normalizers.
+        ocr_lang: Tesseract language code or `+`-separated language codes.
+
+    Returns:
+        OCR text recovered from the unique supported local image files.
+    """
     lines = []
-    for raw_destination in _markdown_image_destinations(text):
-        destination = unquote(_unescape_markdown_destination(raw_destination))
-        image_path = path.parent / destination
-        if not image_path.is_file():
-            parsed_destination = urlsplit(destination)
-            if parsed_destination.scheme or parsed_destination.netloc:
+    seen_paths: set[Path] = set()
+    for destinations, normalize_destination in destination_sources:
+        for raw_destination in destinations:
+            destination = normalize_destination(raw_destination)
+            image_path = path.parent / destination
+            if not image_path.is_file():
+                parsed_destination = urlsplit(destination)
+                if parsed_destination.scheme or parsed_destination.netloc:
+                    continue
+                image_path = path.parent / parsed_destination.path
+            if image_path.suffix.lower() not in SUPPORTED_IMAGE_EXTENSIONS:
                 continue
-            image_path = path.parent / parsed_destination.path
-        if image_path.suffix.lower() not in SUPPORTED_IMAGE_EXTENSIONS:
-            continue
-        lines.extend(_ocr_image(image_path.read_bytes(), str(image_path), ocr_lang))
+            resolved_image_path = image_path.resolve()
+            if resolved_image_path in seen_paths:
+                continue
+            seen_paths.add(resolved_image_path)
+            lines.extend(
+                _ocr_image(
+                    resolved_image_path.read_bytes(),
+                    str(resolved_image_path),
+                    ocr_lang,
+                )
+            )
 
     return lines
 
@@ -2316,8 +2434,8 @@ def extract_text(
             errors="replace",
         )
         lines = text.splitlines()
-        if suffix in {".md", ".markdown", ".qmd"} and use_ocr:
-            lines.extend(_extract_markdown_image_ocr(path, text, ocr_lang))
+        if suffix in {".md", ".markdown", ".qmd", ".rmd"} and use_ocr:
+            lines.extend(_extract_document_image_ocr(path, text, ocr_lang))
         return lines
 
     return []

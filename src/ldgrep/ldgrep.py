@@ -481,8 +481,9 @@ def _run() -> int:
         "--ocr",
         action="store_true",
         help=(
-            "Use Tesseract OCR for inline images in Markdown and Quarto "
-            "(.md, .markdown, and .qmd), and embedded "
+            "Use Tesseract OCR for inline images in Markdown, Quarto "
+            "(.md, .markdown, and .qmd), R Markdown (.Rmd, including "
+            "include_graphics), and embedded "
             "images in supported Office and OpenDocument files and PDFs. "
             "Selected standalone images are always OCRed."
         ),
