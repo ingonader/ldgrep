@@ -1146,6 +1146,401 @@ def extract_doc_text(
     return result.stdout.splitlines()
 
 
+@dataclass
+class _RtfGroupState:
+    """Track inherited RTF group parsing state."""
+
+    start: int
+    skip: bool = False
+    first_control: bool = True
+    ignorable: bool = False
+    unicode_fallback: int = 1
+    encoding: str = "cp1252"
+
+
+_RTF_IGNORED_DESTINATIONS = {
+    "colortbl",
+    "datastore",
+    "filetbl",
+    "fonttbl",
+    "listoverridetable",
+    "listtable",
+    "revtbl",
+    "rsidtbl",
+    "stylesheet",
+    "themedata",
+    "xmlnstbl",
+}
+
+_RTF_CONTROL_SYMBOLS = {
+    "~": "\u00a0",
+    "_": "\u2011",
+    "-": "",
+    "{": "{",
+    "}": "}",
+    "\\": "\\",
+}
+
+_RTF_CONTROL_WORD_TEXT = {
+    "bullet": "\u2022",
+    "emdash": "\u2014",
+    "emspace": "\u2003",
+    "endash": "\u2013",
+    "enspace": "\u2002",
+    "ldblquote": "\u201c",
+    "lquote": "\u2018",
+    "qmspace": "\u2005",
+    "rdblquote": "\u201d",
+    "rquote": "\u2019",
+    "zwj": "\u200d",
+    "zwnj": "\u200c",
+}
+
+
+def _read_rtf_control(
+    data: bytes, position: int
+) -> tuple[str, int | None, int]:
+    """Read an RTF control word or symbol following a backslash.
+
+    Args:
+        data: Raw RTF document bytes.
+        position: Index immediately after the backslash.
+
+    Returns:
+        The control name, optional numeric parameter, and index after the token.
+    """
+    if position >= len(data):
+        return "", None, position
+
+    first = data[position]
+    if not (65 <= first <= 90 or 97 <= first <= 122):
+        if first == ord("'") and position + 2 < len(data):
+            try:
+                return "'", int(data[position + 1 : position + 3], 16), position + 3
+            except ValueError:
+                return "'", None, position + 1
+        return chr(first), None, position + 1
+
+    end = position
+    while end < len(data) and (
+        65 <= data[end] <= 90 or 97 <= data[end] <= 122
+    ):
+        end += 1
+    name = data[position:end].decode("ascii").lower()
+
+    number_start = end
+    if end < len(data) and data[end] in (ord("-"), ord("+")):
+        end += 1
+    while end < len(data) and 48 <= data[end] <= 57:
+        end += 1
+    parameter = int(data[number_start:end]) if end > number_start else None
+    if end < len(data) and data[end] == ord(" "):
+        end += 1
+    return name, parameter, end
+
+
+def _rtf_group_end(data: bytes, start: int) -> int:
+    """Find the closing brace of an RTF group, accounting for escaped braces.
+
+    Args:
+        data: Raw RTF document bytes.
+        start: Index of the group's opening brace.
+
+    Returns:
+        Index of the matching closing brace, or the final byte when malformed.
+    """
+    depth = 0
+    position = start
+    while position < len(data):
+        byte = data[position]
+        if byte == ord("\\"):
+            name, parameter, end = _read_rtf_control(data, position + 1)
+            if name == "bin" and parameter is not None and parameter > 0:
+                position = min(end + parameter, len(data))
+            else:
+                position = end
+            continue
+        if byte == ord("{"):
+            depth += 1
+        elif byte == ord("}"):
+            depth -= 1
+            if depth == 0:
+                return position
+        position += 1
+    return len(data) - 1
+
+
+def _rtf_picture_bytes(data: bytes, start: int, end: int) -> bytes:
+    """Decode hexadecimal and binary image payloads from an RTF picture group.
+
+    Args:
+        data: Raw RTF document bytes.
+        start: Index immediately after the ``\\pict`` control word.
+        end: Index of the picture group's closing brace.
+
+    Returns:
+        The decoded image bytes.
+    """
+    image = bytearray()
+    hex_data = bytearray()
+    position = start
+    while position < end:
+        byte = data[position]
+        if byte == ord("\\"):
+            name, parameter, next_position = _read_rtf_control(data, position + 1)
+            if name == "bin" and parameter is not None and parameter > 0:
+                if hex_data:
+                    try:
+                        image.extend(bytes.fromhex(hex_data.decode("ascii")))
+                    except ValueError:
+                        pass
+                    hex_data.clear()
+                binary_end = min(next_position + parameter, end)
+                image.extend(data[next_position:binary_end])
+                position = binary_end
+            else:
+                position = next_position
+            continue
+        if byte in b"0123456789abcdefABCDEF":
+            hex_data.append(byte)
+        position += 1
+
+    if hex_data:
+        if len(hex_data) % 2:
+            hex_data.pop()
+        try:
+            image.extend(bytes.fromhex(hex_data.decode("ascii")))
+        except ValueError:
+            pass
+    return bytes(image)
+
+
+def _is_rtf_raster_image(image: bytes) -> bool:
+    """Return whether image bytes use a raster format supported by Tesseract.
+
+    Args:
+        image: Decoded image data from an RTF picture group.
+
+    Returns:
+        True for recognized BMP, GIF, JPEG, PNG, TIFF, and WebP signatures.
+    """
+    signatures = (
+        b"BM",
+        b"GIF87a",
+        b"GIF89a",
+        b"\x89PNG\r\n\x1a\n",
+        b"\xff\xd8\xff",
+        b"II*\x00",
+        b"MM\x00*",
+    )
+    return image.startswith(signatures) or (
+        len(image) >= 12
+        and image.startswith(b"RIFF")
+        and image[8:12] == b"WEBP"
+    )
+
+
+def extract_rtf_text(
+    path: Path, *, use_ocr: bool = False, ocr_lang: str = "eng+deu"
+) -> list[str]:
+    """Extract searchable text and optionally OCR images from an RTF document.
+
+    RTF groups containing document content (including tables, headers, footers,
+    and footnotes) are retained; formatting and non-visible metadata groups are
+    skipped. No external converter is required.
+
+    Args:
+        path: RTF document to read.
+        use_ocr: Whether to OCR embedded pictures.
+        ocr_lang: Tesseract language code or ``+``-separated language codes.
+
+    Returns:
+        Extracted document text split into lines, followed by OCR text.
+
+    Raises:
+        RuntimeError: If OCR is enabled and Tesseract cannot process an image.
+    """
+    data = path.read_bytes()
+    output: list[str] = []
+    text_bytes = bytearray()
+    images: list[bytes] = []
+    stack = [_RtfGroupState(start=0)]
+    position = 0
+    fallback_to_skip = 0
+    pending_high_surrogate: int | None = None
+
+    def flush_pending_surrogate() -> None:
+        """Replace an unmatched UTF-16 high surrogate with a safe character."""
+        nonlocal pending_high_surrogate
+        if pending_high_surrogate is not None:
+            output.append("\ufffd")
+            pending_high_surrogate = None
+
+    def flush_text() -> None:
+        """Decode buffered source bytes using the active RTF code page."""
+        if text_bytes:
+            flush_pending_surrogate()
+        if text_bytes and not stack[-1].skip:
+            output.append(
+                text_bytes.decode(stack[-1].encoding, errors="replace")
+            )
+        text_bytes.clear()
+
+    while position < len(data):
+        state = stack[-1]
+        byte = data[position]
+        if byte == ord("{"):
+            flush_text()
+            flush_pending_surrogate()
+            stack.append(
+                _RtfGroupState(
+                    start=position,
+                    skip=state.skip,
+                    unicode_fallback=state.unicode_fallback,
+                    encoding=state.encoding,
+                )
+            )
+            position += 1
+            continue
+        if byte == ord("}"):
+            flush_text()
+            flush_pending_surrogate()
+            if len(stack) > 1:
+                stack.pop()
+            position += 1
+            continue
+        if byte != ord("\\"):
+            if byte in (ord("\r"), ord("\n")):
+                position += 1
+            elif fallback_to_skip:
+                fallback_to_skip -= 1
+                position += 1
+            else:
+                flush_pending_surrogate()
+                if not state.skip:
+                    text_bytes.append(byte)
+                position += 1
+            continue
+
+        name, parameter, next_position = _read_rtf_control(data, position + 1)
+        if fallback_to_skip:
+            if name == "'" or (not name.isalpha() and name != "*"):
+                fallback_to_skip -= 1
+                position = next_position
+                continue
+            position = next_position
+            continue
+
+        if name == "*":
+            state.ignorable = True
+            position = next_position
+            continue
+        elif name == "'":
+            if parameter is not None and not state.skip:
+                text_bytes.append(parameter)
+            position = next_position
+            continue
+
+        flush_text()
+        if pending_high_surrogate is not None and name != "u":
+            flush_pending_surrogate()
+
+        if name.isalpha() and state.first_control:
+            state.first_control = False
+            if name in _RTF_IGNORED_DESTINATIONS or (
+                state.ignorable and name not in {"shppict", "nonshppict"}
+            ):
+                state.skip = True
+            elif name == "pict":
+                end = _rtf_group_end(data, state.start)
+                image = _rtf_picture_bytes(data, next_position, end)
+                if image:
+                    images.append(image)
+                state.skip = True
+                position = end
+                continue
+
+        if name in {"par", "line", "softline"} and not state.skip:
+            output.append("\n")
+        elif name == "tab" and not state.skip:
+            output.append("\t")
+        elif name in {"cell", "nestcell"} and not state.skip:
+            output.append("\t")
+        elif name in {"row", "nestrow", "page", "column"} and not state.skip:
+            output.append("\n")
+        elif name in _RTF_CONTROL_SYMBOLS and not state.skip:
+            output.append(_RTF_CONTROL_SYMBOLS[name])
+        elif name in _RTF_CONTROL_WORD_TEXT and not state.skip:
+            output.append(_RTF_CONTROL_WORD_TEXT[name])
+        elif name == "u" and parameter is not None and not state.skip:
+            codepoint = parameter & 0xFFFF
+            if pending_high_surrogate is not None:
+                if 0xDC00 <= codepoint <= 0xDFFF:
+                    scalar = (
+                        0x10000
+                        + ((pending_high_surrogate - 0xD800) << 10)
+                        + codepoint
+                        - 0xDC00
+                    )
+                    output.append(chr(scalar))
+                    pending_high_surrogate = None
+                else:
+                    flush_pending_surrogate()
+                    if 0xD800 <= codepoint <= 0xDBFF:
+                        pending_high_surrogate = codepoint
+                    elif 0xDC00 <= codepoint <= 0xDFFF:
+                        output.append("\ufffd")
+                    else:
+                        output.append(chr(codepoint))
+            elif 0xD800 <= codepoint <= 0xDBFF:
+                pending_high_surrogate = codepoint
+            elif 0xDC00 <= codepoint <= 0xDFFF:
+                output.append("\ufffd")
+            else:
+                output.append(chr(codepoint))
+            fallback_to_skip = state.unicode_fallback
+        elif name == "uc" and parameter is not None:
+            state.unicode_fallback = max(0, parameter)
+        elif name == "ansicpg" and parameter is not None:
+            codepage = "utf-8" if parameter == 65001 else f"cp{parameter}"
+            try:
+                "".encode(codepage)
+            except LookupError:
+                codepage = "cp1252"
+            state.encoding = codepage
+        elif name == "ansi":
+            state.encoding = "cp1252"
+        elif name in {"mac", "pc", "pca"}:
+            state.encoding = {"mac": "mac_roman", "pc": "cp437", "pca": "cp850"}[
+                name
+            ]
+        elif name == "bin" and parameter is not None:
+            position = min(next_position + max(0, parameter), len(data))
+            continue
+
+        position = next_position
+
+    flush_text()
+    flush_pending_surrogate()
+    lines = "".join(output).splitlines()
+    for index, image in enumerate(images, start=1):
+        if use_ocr:
+            if _is_rtf_raster_image(image):
+                lines.extend(
+                    _ocr_image(image, f"RTF embedded image {index}", ocr_lang)
+                )
+            else:
+                _debug_ocr(
+                    "OCR skipped for RTF embedded image %d: unsupported raster format",
+                    index,
+                )
+        elif logger.isEnabledFor(logging.DEBUG):
+            _debug_ocr("OCR skipped for RTF embedded image %d: OCR is disabled", index)
+    if not images:
+        _debug_ocr("OCR skipped: no embedded RTF images found")
+    return lines
+
+
 def extract_docx_text(
     path: Path, *, use_ocr: bool = False, ocr_lang: str = "eng+deu"
 ) -> list[str]:
@@ -1879,6 +2274,11 @@ def extract_text(
         if use_ocr:
             return extract_docx_text(path, use_ocr=True, ocr_lang=ocr_lang)
         return extract_docx_text(path)
+
+    elif suffix == ".rtf":
+        if use_ocr:
+            return extract_rtf_text(path, use_ocr=True, ocr_lang=ocr_lang)
+        return extract_rtf_text(path)
 
     elif suffix in {".odt", ".odp"}:
         if use_ocr:

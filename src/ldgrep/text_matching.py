@@ -46,6 +46,7 @@ OCR_DOCUMENT_EXTENSIONS = {
     ".pdf",
     ".ppt",
     ".pptx",
+    ".rtf",
     ".xls",
     ".xlsx",
     ".ods",

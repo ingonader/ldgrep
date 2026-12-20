@@ -381,6 +381,59 @@ def test_docx_extracts_paragraph_text(filename: str, expected_text: str) -> None
     assert_text_contains(lines, expected_text)
 
 
+def test_rtf_extracts_structured_text_and_unicode(tmp_path: Path) -> None:
+    source = tmp_path / "rich.rtf"
+    source.write_bytes(
+        br"{\rtf1\ansi\ansicpg1252 "
+        br"{\header Header text\par}"
+        br"{\footer Footer text\par}"
+        br"Body \u8217?word \u-10179?\u-8704?\par"
+        br"{\footnote Footnote text\par}"
+        br"{\trowd\cellx1000 First\cell\cellx2000 Second\cell\row}"
+        br"{\fonttbl{\f0 Times New Roman;}}"
+        br"}"
+    )
+
+    extracted = text_extraction.extract_rtf_text(source)
+    searchable = "\n".join(extracted)
+
+    assert "Header text" in searchable
+    assert "Footer text" in searchable
+    assert "Body ’word 😀" in searchable
+    assert "Footnote text" in searchable
+    assert "First\tSecond" in searchable
+    assert "Times New Roman" not in searchable
+
+
+def test_rtf_ocr_processes_embedded_picture(monkeypatch, tmp_path: Path) -> None:
+    source = tmp_path / "picture.rtf"
+    source.write_bytes(
+        br"{\rtf1 Text before{\pict\pngblip 89504e470d0a1a0a}Text after}"
+    )
+    calls: list[tuple[bytes, str, str]] = []
+
+    def fake_ocr(image: bytes, image_source: str, language: str) -> list[str]:
+        calls.append((image, image_source, language))
+        return ["recognized image text"]
+
+    monkeypatch.setattr(text_extraction, "_ocr_image", fake_ocr)
+
+    assert text_extraction.extract_rtf_text(source) == ["Text beforeText after"]
+    assert text_extraction.extract_rtf_text(
+        source, use_ocr=True, ocr_lang="deu"
+    ) == ["Text beforeText after", "recognized image text"]
+    assert calls == [
+        (b"\x89PNG\r\n\x1a\n", "RTF embedded image 1", "deu")
+    ]
+
+
+def test_rtf_decodes_multibyte_escaped_text(tmp_path: Path) -> None:
+    source = tmp_path / "multibyte.rtf"
+    source.write_bytes(br"{\rtf1\ansi\ansicpg932 \'82\'a0}")
+
+    assert text_extraction.extract_rtf_text(source) == ["あ"]
+
+
 def test_doc_extracts_text_when_antiword_is_installed() -> None:
     """Verify legacy DOC extraction when antiword is available."""
     if shutil.which("antiword") is None:
@@ -549,12 +602,20 @@ def test_extract_text_matches_extension_case_insensitively(tmp_path: Path) -> No
     assert text_extraction.extract_text(path) == ["plain text"]
 
 
+def test_extract_text_dispatches_rtf(tmp_path: Path) -> None:
+    source = tmp_path / "sample.rtf"
+    source.write_bytes(br"{\rtf1 RTF dispatch works}")
+
+    assert text_extraction.extract_text(source) == ["RTF dispatch works"]
+
+
 @pytest.mark.parametrize(
     ("suffix", "extractor_name"),
     [
         (".pdf", "extract_pdf_text"),
         (".doc", "extract_doc_text"),
         (".docx", "extract_docx_text"),
+        (".rtf", "extract_rtf_text"),
         (".ppt", "extract_ppt_text"),
         (".pptx", "extract_pptx_text"),
         (".xls", "extract_xls_text"),

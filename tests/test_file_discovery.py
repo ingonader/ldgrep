@@ -72,6 +72,7 @@ def test_get_allowed_extensions_defaults_to_default_formats() -> None:
 
     assert file_discovery.is_allowed_extension(".md", allowed_extensions)
     assert file_discovery.is_allowed_extension(".DOCX", allowed_extensions)
+    assert file_discovery.is_allowed_extension(".RTF", allowed_extensions)
     assert not file_discovery.is_allowed_extension(".doc", allowed_extensions)
     assert not file_discovery.is_allowed_extension(".py", allowed_extensions)
     assert not file_discovery.is_allowed_extension(".png", allowed_extensions)
