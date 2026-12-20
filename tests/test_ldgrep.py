@@ -167,7 +167,7 @@ def test_run_reports_missing_config_file(
         ),
         (
             ["needle", "input", "-o", "results.txt"],
-            "only HTML output is currently supported",
+            "supported output formats are HTML",
         ),
         (["needle", "input", "-B", "-1"], "Context values must be non-negative"),
         (["needle", "input", "-l", "0"], "Match length must be a positive integer"),
@@ -425,6 +425,41 @@ def test_run_writes_colored_html_with_clickable_file_link(
     assert "color: #0000ff" in html_output
     assert "color: #ff0000" in html_output
     assert "needle" in html_output
+
+
+def test_run_writes_markdown_with_colored_clickable_file_link(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    document = tmp_path / "marked document.md"
+    document.write_text("needle\n", encoding="utf-8")
+    output_file = tmp_path / "results.md"
+    _prepare_cli(
+        monkeypatch,
+        "needle",
+        str(document),
+        "--output",
+        str(output_file),
+        "--markpath",
+        "marked",
+        "--color",
+        "always",
+    )
+    monkeypatch.setattr(
+        ldgrep,
+        "configure_colors",
+        lambda color: ("\033[31m", "\033[0m"),
+    )
+
+    assert ldgrep._run() == 0
+
+    markdown_output = output_file.read_text(encoding="utf-8")
+    file_uri = document.resolve().as_uri()
+    assert markdown_output.startswith('<pre style="white-space:pre-wrap">')
+    assert f'<a href="{file_uri}">' in markdown_output
+    assert "color: #0000ff" in markdown_output
+    assert "color: #ff0000" in markdown_output
+    assert "needle" in markdown_output
 
 
 def test_run_raw_suppresses_line_and_context_markers(

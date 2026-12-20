@@ -434,6 +434,20 @@ def write_html_output(path: Path, text: str) -> None:
     path.write_text(document, encoding="utf-8")
 
 
+def write_markdown_output(path: Path, text: str) -> None:
+    """Write captured output as Markdown with embedded HTML for styling.
+
+    The raw HTML block preserves the terminal layout, color spans, and file
+    links when rendered by a Markdown viewer.
+
+    Args:
+        path: Destination Markdown filename.
+        text: Captured terminal output.
+    """
+    document = f'<pre style="white-space:pre-wrap">{_html_text(text)}</pre>\n'
+    path.write_text(document, encoding="utf-8")
+
+
 def highlight_match_spans(
     line: str,
     spans: list[tuple[int, int]],

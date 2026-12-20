@@ -43,6 +43,7 @@ from .output import (
     configure_colors,
     parse_color as convert_color,
     write_html_output,
+    write_markdown_output,
     ToolMessageCollector,
     report_tool_message,
 )
@@ -65,9 +66,9 @@ def parse_output_filename(value: str) -> str:
     Raises:
         argparse.ArgumentTypeError: If the filename extension is unsupported.
     """
-    if Path(value).suffix.lower() not in {".html", ".htm"}:
+    if Path(value).suffix.lower() not in {".html", ".htm", ".md"}:
         raise argparse.ArgumentTypeError(
-            "only HTML output is currently supported (use .html or .htm)"
+            "supported output formats are HTML (.html, .htm) and Markdown (.md)"
         )
     return value
 
@@ -309,7 +310,10 @@ def _run_impl() -> int:
         "--output",
         type=parse_output_filename,
         metavar="FILENAME",
-        help="Also write the search output to an HTML file (.html or .htm).",
+        help=(
+            "Also write the search output to an HTML (.html, .htm) or "
+            "Markdown (.md) file."
+        ),
     )
 
     parser.add_argument(
@@ -1168,7 +1172,11 @@ def _run() -> int:
         sys.stdout = original_stdout
         _output_capture = None
         if _output_path is not None:
-            write_html_output(_output_path, captured_stdout.getvalue())
+            output_text = captured_stdout.getvalue()
+            if _output_path.suffix.lower() == ".md":
+                write_markdown_output(_output_path, output_text)
+            else:
+                write_html_output(_output_path, output_text)
 
 
 def main() -> int:
