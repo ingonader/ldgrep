@@ -2316,7 +2316,7 @@ def extract_text(
             errors="replace",
         )
         lines = text.splitlines()
-        if suffix == ".md" and use_ocr:
+        if suffix in {".md", ".markdown"} and use_ocr:
             lines.extend(_extract_markdown_image_ocr(path, text, ocr_lang))
         return lines
 

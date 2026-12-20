@@ -282,10 +282,11 @@ def test_extract_text_automatically_ocr_standalone_image(
     assert calls == [(b"image bytes", str(image_path), "deu")]
 
 
+@pytest.mark.parametrize("suffix", [".md", ".markdown"])
 def test_extract_text_ocr_markdown_inline_local_images(
-    monkeypatch, tmp_path: Path
+    monkeypatch, tmp_path: Path, suffix: str
 ) -> None:
-    markdown_path = tmp_path / "notes.md"
+    markdown_path = tmp_path / f"notes{suffix}"
     assets_path = tmp_path / "assets"
     assets_path.mkdir()
     image_with_spaces = assets_path / "2022-05-03 16.48.19.jpg"
