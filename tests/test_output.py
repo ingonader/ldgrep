@@ -133,7 +133,7 @@ def test_print_file_prints_separator_and_hyperlink(
     output.print_file(path, "display name")
 
     assert capsys.readouterr().out == (
-        "=" * 12
+        "_" * 12
         + "\n"
         + f"\r\033[1m{output.hyperlink(path)[:-1]}\033[0m display name\n"
     )
@@ -161,7 +161,7 @@ def test_print_file_respects_disabled_color_for_path_marks(
     )
 
     assert capsys.readouterr().out == (
-        "=" * 12 + "\n" + f"\r\033[1m{output.hyperlink(path)[:-1]}\033[0m \n"
+        "_" * 12 + "\n" + f"\r\033[1m{output.hyperlink(path)[:-1]}\033[0m \n"
     )
 
 
@@ -185,7 +185,7 @@ def test_print_file_dims_common_search_path(
     captured = capsys.readouterr().out
     assert "\033[38;5;238m" + common_uri_path in captured
     assert captured == (
-        "=" * 12
+        "_" * 12
         + "\n"
         + "\r"
         + "\033[1m"

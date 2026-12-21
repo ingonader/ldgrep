@@ -529,7 +529,7 @@ def write_markdown_output(path: Path, text: str) -> None:
     lines = text.replace("\r", "").splitlines()
     document_indexes: list[int] = []
     for index, line in enumerate(lines[:-1]):
-        is_separator = bool(re.fullmatch(r"=+", line.strip())) or (
+        is_separator = bool(re.fullmatch(r"_+", line.strip())) or (
             line.strip() == "---"
         )
         if is_separator and "file://" in lines[index + 1]:
@@ -663,7 +663,7 @@ def print_file(
         common_path: Resolved search-root path to de-emphasize in the label.
     """
     terminal_width = shutil.get_terminal_size(fallback=(80, 24)).columns
-    print("=" * terminal_width)
+    print("_" * terminal_width)
     link = hyperlink(link_path)
     uri = link[:-1]
     uri_scheme = "file://"
