@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 
 import argparse
+import os
 import textwrap
 import re
 import regex
@@ -46,6 +47,7 @@ from .output import (
     write_markdown_output,
     ToolMessageCollector,
     report_tool_message,
+    set_common_search_path,
 )
 from .text_matching import compile_search_pattern, search_file
 
@@ -269,6 +271,18 @@ def _load_config_defaults(parser: ldgrepArgumentParser, argv: list[str]) -> None
         defaults[action.dest] = config_value
 
     parser.set_defaults(**defaults)
+
+
+def _common_search_path(paths: list[str]) -> str:
+    """Return the resolved directory prefix shared by all search arguments."""
+    resolved_roots: list[str] = []
+    for argument in paths:
+        path = Path(argument).expanduser()
+        resolved = path.resolve()
+        resolved_roots.append(str(resolved if resolved.is_dir() else resolved.parent))
+    if not resolved_roots:
+        return str(Path(".").resolve())
+    return os.path.commonpath(resolved_roots)
 
 
 def _run_impl() -> int:
@@ -777,6 +791,8 @@ def _run_impl() -> int:
                 markpath_patterns = [markpath_pattern]
         except re.error as exc:
             parser.error(f"Invalid markpath regular expression: {exc}")
+    common_search_path = _common_search_path(args.paths)
+    set_common_search_path(common_search_path)
 
     excluded_paths: set[str] = set()
     excluded_path_patterns: dict[str, str] = {}
@@ -1171,6 +1187,7 @@ def _run() -> int:
     finally:
         sys.stdout = original_stdout
         _output_capture = None
+        set_common_search_path(None)
         if _output_path is not None:
             output_text = captured_stdout.getvalue()
             if _output_path.suffix.lower() == ".md":

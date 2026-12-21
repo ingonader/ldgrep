@@ -18,7 +18,15 @@ OCR_LOG_LEVEL = 5
 logging.addLevelName(OCR_LOG_LEVEL, "OCR")
 ANSI_BOLD = "\033[1m"
 ANSI_RESET = "\033[0m"
+ANSI_DARK_GREY = "\033[38;5;238m"
 MARKPATH_COLOR = "\033[34m"
+_common_search_path: str | None = None
+
+
+def set_common_search_path(path: str | None) -> None:
+    """Set the shared search-root prefix used by file labels in this run."""
+    global _common_search_path
+    _common_search_path = path
 
 _active_tool_capture: ContextVar[tuple["ToolMessageCollector", str] | None] = (
     ContextVar("active_tool_capture", default=None)
@@ -640,6 +648,7 @@ def print_file(
     color_enabled: bool = False,
     reset: str = "",
     markpath_color: str | None = None,
+    common_path: str | None = None,
 ) -> None:
     """Print a terminal-width separator followed by a file's display label.
 
@@ -651,14 +660,27 @@ def print_file(
         color_enabled: Whether path coloring is enabled.
         reset: ANSI reset sequence used to end each color span.
         markpath_color: Optional color override; defaults to `MARKPATH_COLOR`.
+        common_path: Resolved search-root path to de-emphasize in the label.
     """
     terminal_width = shutil.get_terminal_size(fallback=(80, 24)).columns
     print("=" * terminal_width)
     link = hyperlink(link_path)
+    uri = link[:-1]
+    uri_scheme = "file://"
+    uri_path = uri[len(uri_scheme) :]
+    common_length = 0
+    if common_path:
+        common_uri = Path(common_path).resolve().as_uri()
+        common_uri_path = common_uri[len(uri_scheme) :]
+        if uri_path.startswith(common_uri_path):
+            common_length = len(common_uri_path)
+    elif _common_search_path:
+        common_uri = Path(_common_search_path).resolve().as_uri()
+        common_uri_path = common_uri[len(uri_scheme) :]
+        if uri_path.startswith(common_uri_path):
+            common_length = len(common_uri_path)
+
     if markpath_patterns and color_enabled:
-        uri = link[:-1]
-        uri_scheme = "file://"
-        uri_path = uri[len(uri_scheme) :]
         displayed_path = f"{uri_path}{output_name}"
         uri_path_length = len(uri_path)
         spans = _matching_spans(displayed_path, markpath_patterns)
@@ -672,6 +694,28 @@ def print_file(
             for start, end in spans
             if end > uri_path_length
         ]
+        if common_length:
+            boundaries = {0, len(uri_path), common_length}
+            for start, end in uri_spans:
+                boundaries.update((start, end))
+            marked_uri_path = ""
+            for start, end in zip(sorted(boundaries), sorted(boundaries)[1:]):
+                segment = uri_path[start:end]
+                if any(
+                    mark_start <= start and end <= mark_end
+                    for mark_start, mark_end in uri_spans
+                ):
+                    marked_uri_path += (
+                        f"{markpath_color or MARKPATH_COLOR}{segment}"
+                        f"{reset}{ANSI_BOLD}"
+                    )
+                elif end <= common_length:
+                    marked_uri_path += f"{ANSI_DARK_GREY}{segment}{reset}{ANSI_BOLD}"
+                else:
+                    marked_uri_path += segment
+            link = f"{uri_scheme}{marked_uri_path} "
+            print(f"\r{ANSI_BOLD}{link[:-1]} {output_name}{ANSI_BOLD}{ANSI_RESET}")
+            return
         marked_uri_path = highlight_match_spans(
             uri_path,
             uri_spans,
@@ -685,6 +729,12 @@ def print_file(
             reset,
         )
         link = f"{uri_scheme}{marked_uri_path} "
+    elif common_length:
+        common_part = uri_path[:common_length]
+        remaining_part = uri_path[common_length:]
+        link = f"{uri_scheme}{ANSI_DARK_GREY}{common_part}{ANSI_RESET}{ANSI_BOLD}{remaining_part}"
+        print(f"\r{ANSI_BOLD}{link} {output_name}{ANSI_RESET}")
+        return
     link = f"{ANSI_BOLD}{link[:-1]}{ANSI_RESET} "
     print(f"\r{link}{output_name}")
 

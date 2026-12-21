@@ -165,6 +165,41 @@ def test_print_file_respects_disabled_color_for_path_marks(
     )
 
 
+def test_print_file_dims_common_search_path(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "marked.txt"
+    monkeypatch.setattr(
+        output.shutil,
+        "get_terminal_size",
+        lambda fallback: SimpleNamespace(columns=12),
+    )
+
+    output.print_file(path, "", common_path=str(tmp_path))
+
+    uri_path = path.resolve().as_uri()[len("file://") :]
+    common_uri_path = tmp_path.resolve().as_uri()[len("file://") :]
+    remaining_uri_path = uri_path[len(common_uri_path) :]
+    captured = capsys.readouterr().out
+    assert "\033[38;5;238m" + common_uri_path in captured
+    assert captured == (
+        "=" * 12
+        + "\n"
+        + "\r"
+        + "\033[1m"
+        + "file://"
+        + "\033[38;5;238m"
+        + common_uri_path
+        + "\033[0m"
+        + "\033[1m"
+        + remaining_uri_path
+        + " "
+        + "\033[0m\n"
+    )
+
+
 def test_print_error_duplicates_to_redirected_stdout(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
