@@ -9,6 +9,7 @@ from .output import print_error, progress_enabled
 from .regex_utils import (
     compile_pattern,
     find_excluded_directory_match,
+    find_excluded_file_match,
     is_included_directory_path,
     parse_regex_spec,
 )
@@ -216,9 +217,9 @@ def collect_files(
         sort_spec: Sort key (`a`, `c`, `t`, or `u`) and optional reverse flag
             (`r`).
         exclude_patterns: Optional expressions matched against relative
-            directory paths before they are traversed.
+            directory paths before they are traversed, and against file paths.
         excluded_paths: Optional set populated with paths excluded by these
-            directory patterns.
+            patterns.
         excluded_path_patterns: Optional mapping of excluded paths to the
             pattern that matched them.
         pathname_patterns: Optional expressions that only include matching
@@ -257,6 +258,17 @@ def collect_files(
                 excluded_archive_formats[suffix.removeprefix(".")] += 1
         return False
 
+    def record_excluded_file(candidate: Path, pattern: re.Pattern[str]) -> None:
+        if excluded_paths is None:
+            return
+        excluded_path = str(
+            Path(os.path.relpath(candidate.absolute(), Path.cwd()))
+        )
+        if excluded_path not in excluded_paths:
+            excluded_paths.add(excluded_path)
+            if excluded_path_patterns is not None:
+                excluded_path_patterns[excluded_path] = pattern.pattern
+
     for item in inputs:
         path = Path(item).expanduser()
 
@@ -269,6 +281,11 @@ def collect_files(
             excluded_match = find_excluded_directory_match(
                 relative_path.parent, exclude_patterns
             )
+            excluded_file_pattern = (
+                None
+                if excluded_match is not None
+                else find_excluded_file_match(path.absolute(), exclude_patterns)
+            )
             if excluded_match is not None and excluded_paths is not None:
                 excluded_directory, exclude_pattern = excluded_match
                 excluded_path = str(excluded_directory)
@@ -276,8 +293,11 @@ def collect_files(
                     excluded_paths.add(excluded_path)
                     if excluded_path_patterns is not None:
                         excluded_path_patterns[excluded_path] = exclude_pattern.pattern
+            elif excluded_file_pattern is not None:
+                record_excluded_file(path, excluded_file_pattern)
             if (
                 excluded_match is None
+                and excluded_file_pattern is None
                 and is_included_directory_path(
                     relative_path.parent, pathname_patterns
                 )
@@ -331,6 +351,12 @@ def collect_files(
                     dirnames[:] = kept_dirnames
                     for filename in filenames:
                         candidate = current_path / filename
+                        excluded_file_pattern = find_excluded_file_match(
+                            candidate.absolute(), exclude_patterns
+                        )
+                        if excluded_file_pattern is not None:
+                            record_excluded_file(candidate, excluded_file_pattern)
+                            continue
                         if (
                             candidate.is_file()
                             and is_included_directory_path(

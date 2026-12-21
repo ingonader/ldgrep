@@ -449,11 +449,10 @@ def _run_impl() -> int:
         default=None,
         metavar="REGEX",
         help=(
-            "A regular expression matched against relative directory paths. "
+            "A regular expression matched against relative directory paths and file paths or names. "
             + "Use '|' for alternatives. For archives, the expression is "
-            + "applied separately to the directory "
-            + "containing the archive and to directories within each member "
-            + "path. Matching directories and their contents are excluded.\n"
+            + "applied separately to the archive path and to each member path. "
+            + "Matching files and directories (including their contents) are excluded.\n"
             + "Defaults: \n'"
             + DEFAULT_EXCLUDE_DIRS_SPEC
             + "'\n"
@@ -468,7 +467,7 @@ def _run_impl() -> int:
     parser.add_argument(
         "--list-excluded",
         action="store_true",
-        help="List each excluded directory path instead of summarizing by pattern.",
+        help=        "List each excluded file or directory path instead of summarizing by pattern.",
     )
 
     parser.add_argument(

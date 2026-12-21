@@ -279,6 +279,41 @@ def test_collect_files_excludes_explicit_files_in_matching_directories(
     )
 
 
+def test_collect_files_excludes_matching_file_paths_and_names(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    excluded_by_path = tmp_path / "file.md"
+    excluded_by_name = tmp_path / "somefile.txt"
+    included = tmp_path / "included.md"
+    for path in (excluded_by_path, excluded_by_name, included):
+        path.touch()
+    monkeypatch.setattr(file_discovery, "progress_enabled", lambda: False)
+
+    path_pattern = re.compile(re.escape(str(excluded_by_path)))
+    name_pattern = re.compile(r"/somefile\.txt$")
+    excluded_paths: set[str] = set()
+    excluded_path_patterns: dict[str, str] = {}
+
+    found = file_discovery.collect_files(
+        [str(tmp_path)],
+        exclude_patterns=[path_pattern, name_pattern],
+        excluded_paths=excluded_paths,
+        excluded_path_patterns=excluded_path_patterns,
+    )
+
+    assert found == [included.resolve()]
+    assert {Path(path).name for path in excluded_paths} == {
+        "file.md",
+        "somefile.txt",
+    }
+    assert {
+        Path(path).name: pattern for path, pattern in excluded_path_patterns.items()
+    } == {
+        "file.md": path_pattern.pattern,
+        "somefile.txt": name_pattern.pattern,
+    }
+
+
 def test_collect_files_includes_only_matching_directory_paths(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

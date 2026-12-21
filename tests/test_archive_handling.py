@@ -163,6 +163,30 @@ def test_collect_archives_excludes_matching_directories_and_prunes_them(
     assert next(iter(excluded_paths)).endswith("node_modules")
 
 
+def test_collect_archives_excludes_matching_file_path(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    included = tmp_path / "included.zip"
+    excluded = tmp_path / "somefile.zip"
+    included.touch()
+    excluded.touch()
+    monkeypatch.setattr(archive_handling, "progress_enabled", lambda: False)
+
+    pattern = re.compile(re.escape(str(excluded)))
+    excluded_paths: set[str] = set()
+    excluded_path_patterns: dict[str, str] = {}
+    found = archive_handling.collect_archives(
+        [str(tmp_path)],
+        exclude_patterns=[pattern],
+        excluded_paths=excluded_paths,
+        excluded_path_patterns=excluded_path_patterns,
+    )
+
+    assert found == [included.resolve()]
+    assert {Path(path).name for path in excluded_paths} == {"somefile.zip"}
+    assert set(excluded_path_patterns.values()) == {pattern.pattern}
+
+
 @pytest.mark.parametrize(
     ("filename", "container"),
     [
@@ -299,6 +323,25 @@ def test_is_searchable_archive_member_excludes_directories(
         None,
         exclude_patterns=exclude_patterns,
     ) is expected
+
+
+def test_is_searchable_archive_member_excludes_matching_filename() -> None:
+    excluded_paths: set[str] = set()
+    excluded_path_patterns: dict[str, str] = {}
+    pattern = re.compile(r"/somefile\.txt$")
+
+    assert not archive_handling.is_searchable_archive_member(
+        "docs/somefile.txt",
+        [re.compile(r"\.txt")],
+        None,
+        exclude_patterns=[pattern],
+        excluded_paths=excluded_paths,
+        archive_path=Path("Archive.zip"),
+        excluded_path_patterns=excluded_path_patterns,
+    )
+
+    assert excluded_paths == {"Archive.zip!/docs/somefile.txt"}
+    assert excluded_path_patterns == {"Archive.zip!/docs/somefile.txt": pattern.pattern}
 
 
 def test_is_searchable_archive_member_records_excluded_directory() -> None:

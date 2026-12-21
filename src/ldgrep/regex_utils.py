@@ -1,5 +1,5 @@
 import re
-from pathlib import PurePosixPath
+from pathlib import PurePath, PurePosixPath
 from typing import overload
 
 import regex
@@ -164,16 +164,16 @@ def compile_exclude_patterns(
     value: str | None,
     flags: int = 0,
 ) -> list[re.Pattern[str]]:
-    """Compile directory exclusions with optional default-set modifiers.
+    """Compile file and directory exclusions with optional default modifiers.
 
     Args:
-        value: A directory regex, or ``None`` to use only the defaults.
+        value: An exclusion regex, or ``None`` to use only the defaults.
             Without a prefix, the supplied expression replaces the defaults;
             ``+`` adds it to them, and ``^`` removes matching defaults.
         flags: Flags passed to :func:`re.compile`.
 
     Returns:
-        Compiled directory-exclusion patterns.
+        Compiled exclusion patterns.
 
     Raises:
         re.error: If any supplied expression is invalid.
@@ -318,3 +318,28 @@ def find_excluded_directory_match(
         ``None`` if no directory is excluded.
     """
     return find_directory_match(relative_path, exclude_patterns)
+
+
+def find_excluded_file_match(
+    file_path: str | PurePath,
+    exclude_patterns: list[re.Pattern[str]],
+) -> re.Pattern[str] | None:
+    """Find an exclusion pattern matching a file path or its filename.
+
+    The full path, a slash-prefixed form, and the filename alone are checked
+    so expressions can target paths as well as specific names.
+
+    Args:
+        file_path: File path to check.
+        exclude_patterns: Compiled expressions used to match file paths.
+
+    Returns:
+        The first matching pattern, or ``None`` if no pattern matches.
+    """
+    normalized_path = str(file_path).replace("\\", "/")
+    filename = PurePosixPath(normalized_path).name
+    candidates = (normalized_path, "/" + normalized_path.lstrip("/"), filename)
+    for pattern in exclude_patterns:
+        if any(pattern.search(candidate) for candidate in candidates):
+            return pattern
+    return None

@@ -15,6 +15,7 @@ from typing import BinaryIO, Iterator
 from .output import progress_enabled
 from .regex_utils import (
     find_excluded_directory_match,
+    find_excluded_file_match,
     is_included_directory_path,
 )
 
@@ -267,9 +268,10 @@ def collect_archives(
         sort_spec: Sort key (`a`, `c`, `t`, or `u`) and optional reverse flag
             (`r`).
         exclude_patterns: Optional expressions matched against relative
-            directory paths before they are traversed.
+            directory paths before they are traversed, and against archive
+            file paths.
         excluded_paths: Optional set populated with paths excluded by these
-            directory patterns.
+            patterns.
         excluded_path_patterns: Optional mapping of excluded paths to the
             pattern that matched them.
 
@@ -297,6 +299,22 @@ def collect_archives(
         ):
             suffix = archive_suffix(candidate.name)
             if not candidate.is_file() or suffix is None:
+                continue
+
+            excluded_file_pattern = find_excluded_file_match(
+                candidate.absolute(), exclude_patterns
+            )
+            if excluded_file_pattern is not None:
+                if excluded_paths is not None:
+                    excluded_path = str(
+                        Path(os.path.relpath(candidate.absolute(), Path.cwd()))
+                    )
+                    if excluded_path not in excluded_paths:
+                        excluded_paths.add(excluded_path)
+                        if excluded_path_patterns is not None:
+                            excluded_path_patterns[excluded_path] = (
+                                excluded_file_pattern.pattern
+                            )
                 continue
 
             stem = candidate.name[: -len(suffix)]
@@ -459,9 +477,9 @@ def is_searchable_archive_member(
         compressed_stream: Whether the member represents a single compressed
             stream without a stored filename.
         exclude_patterns: Optional expressions matched against relative
-            directory paths within the archive.
+            directory paths and member paths within the archive.
         excluded_paths: Optional set populated with excluded archive-member
-            directories, qualified by their archive path.
+            paths, qualified by their archive path.
         archive_path: Archive containing the member, used to qualify reported
             excluded directories.
         excluded_path_patterns: Optional mapping of excluded paths to the
@@ -495,9 +513,30 @@ def is_searchable_archive_member(
             excluded_paths.add(excluded_path)
             if excluded_path_patterns is not None:
                 excluded_path_patterns[excluded_path] = exclude_pattern.pattern
+    excluded_file_pattern = (
+        None
+        if excluded_match is not None
+        else find_excluded_file_match(member_path, exclude_patterns or [])
+    )
+    if excluded_file_pattern is not None and excluded_paths is not None:
+        excluded_path = str(member_path)
+        if archive_display_path is not None:
+            excluded_path = f"{archive_display_path}!/{excluded_path}"
+        elif archive_path is not None:
+            relative_archive = Path(
+                os.path.relpath(archive_path.absolute(), Path.cwd())
+            )
+            excluded_path = f"{relative_archive}!/{excluded_path}"
+        if excluded_path not in excluded_paths:
+            excluded_paths.add(excluded_path)
+            if excluded_path_patterns is not None:
+                excluded_path_patterns[excluded_path] = (
+                    excluded_file_pattern.pattern
+                )
 
     return (
         excluded_match is None
+        and excluded_file_pattern is None
         and is_included_directory_path(
             member_path.parent, pathname_patterns or []
         )
