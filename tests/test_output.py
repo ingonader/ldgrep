@@ -181,9 +181,10 @@ def test_print_file_dims_common_search_path(
 
     uri_path = path.resolve().as_uri()[len("file://") :]
     common_uri_path = tmp_path.resolve().as_uri()[len("file://") :]
-    remaining_uri_path = uri_path[len(common_uri_path) :]
+    common_uri_path_with_slash = common_uri_path + "/"
+    remaining_uri_path = uri_path[len(common_uri_path_with_slash) :]
     captured = capsys.readouterr().out
-    assert "\033[38;5;238m" + common_uri_path in captured
+    assert "\033[38;5;238m" + common_uri_path_with_slash in captured
     assert captured == (
         "_" * 12
         + "\n"
@@ -191,7 +192,7 @@ def test_print_file_dims_common_search_path(
         + "\033[1m"
         + "file://"
         + "\033[38;5;238m"
-        + common_uri_path
+        + common_uri_path_with_slash
         + "\033[0m"
         + "\033[1m"
         + remaining_uri_path

@@ -335,7 +335,11 @@ def test_run_marks_fully_qualified_display_path_case_insensitively(
     assert ldgrep._run() == 0
 
     captured = capsys.readouterr().out
-    assert f"<file>{tmp_path.name}>\033[1m/" in captured
+    assert (
+        f"<file>{tmp_path.name}>\033[0m\033[1m"
+        "\033[38;5;238m/"
+        in captured
+    )
     assert "/<file>sample%2Cfile%3A%40>" in captured
     assert "<file>md>" in captured
     assert "<needle>" in captured

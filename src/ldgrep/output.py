@@ -641,6 +641,17 @@ def _matching_spans(
     return merged_spans
 
 
+def _common_uri_prefix_length(uri_path: str, common_path: str) -> int:
+    """Return the URI prefix length including the separator slash."""
+    common_uri = Path(common_path).resolve().as_uri()
+    common_uri_path = common_uri[len("file://") :]
+    if not common_uri_path.endswith("/"):
+        common_uri_path += "/"
+    if uri_path.startswith(common_uri_path):
+        return len(common_uri_path)
+    return 0
+
+
 def print_file(
     link_path: Path,
     output_name: str,
@@ -670,15 +681,12 @@ def print_file(
     uri_path = uri[len(uri_scheme) :]
     common_length = 0
     if common_path:
-        common_uri = Path(common_path).resolve().as_uri()
-        common_uri_path = common_uri[len(uri_scheme) :]
-        if uri_path.startswith(common_uri_path):
-            common_length = len(common_uri_path)
+        common_length = _common_uri_prefix_length(uri_path, common_path)
     elif _common_search_path:
-        common_uri = Path(_common_search_path).resolve().as_uri()
-        common_uri_path = common_uri[len(uri_scheme) :]
-        if uri_path.startswith(common_uri_path):
-            common_length = len(common_uri_path)
+        common_length = _common_uri_prefix_length(
+            uri_path,
+            _common_search_path,
+        )
 
     if markpath_patterns and color_enabled:
         displayed_path = f"{uri_path}{output_name}"
