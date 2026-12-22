@@ -259,12 +259,12 @@ def collect_archives(
     """Find supported archives at the given paths, independently of documents.
 
     Directories are searched recursively, and the optional filename expression
-    is matched against the archive name with its complete archive suffix removed.
+    is matched against the archive filename, including its complete suffix.
 
     Args:
         inputs: File and directory paths to inspect.
         filename_pattern: Optional regular expression matched against archive
-            filename stems.
+            filenames, including their complete suffixes.
         sort_spec: Sort key (`a`, `c`, `t`, or `u`) and optional reverse flag
             (`r`).
         exclude_patterns: Optional expressions matched against relative
@@ -317,8 +317,7 @@ def collect_archives(
                             )
                 continue
 
-            stem = candidate.name[: -len(suffix)]
-            if filename_pattern is None or filename_pattern.search(stem):
+            if filename_pattern is None or filename_pattern.search(candidate.name):
                 archives.add(candidate.resolve())
                 archive_cnt = len(archives)
                 show_candidate_id_progress(archive_cnt, "archives")
@@ -473,7 +472,8 @@ def is_searchable_archive_member(
     Args:
         member_name: Member path as stored in the archive.
         allowed_extensions: Regular expressions permitted to match the suffix.
-        filename_pattern: Optional regular expression applied to the member stem.
+        filename_pattern: Optional regular expression applied to the member
+            filename, including its extension.
         compressed_stream: Whether the member represents a single compressed
             stream without a stored filename.
         exclude_patterns: Optional expressions matched against relative
@@ -541,5 +541,5 @@ def is_searchable_archive_member(
             member_path.parent, pathname_patterns or []
         )
         and is_allowed_extension(suffix, allowed_extensions)
-        and (filename_pattern is None or filename_pattern.search(member_path.stem))
+        and (filename_pattern is None or filename_pattern.search(member_path.name))
     )

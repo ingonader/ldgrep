@@ -356,6 +356,22 @@ def test_collect_files_recursively_filters_and_sorts(
     assert found == [paths[1].resolve(), paths[0].resolve()]
 
 
+def test_collect_files_filename_pattern_includes_extension(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    markdown = tmp_path / "report.md"
+    text = tmp_path / "report.txt"
+    markdown.touch()
+    text.touch()
+    monkeypatch.setattr(file_discovery, "progress_enabled", lambda: False)
+
+    found = file_discovery.collect_files(
+        [str(tmp_path)], filename_pattern=re.compile(r"^report\.md$")
+    )
+
+    assert found == [markdown.resolve()]
+
+
 def test_collect_files_accepts_custom_extensions_and_extensionless_files(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -8,7 +8,7 @@ import regex
 import sys
 import tomllib
 from collections import Counter, deque
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 import tempfile
 
 import logging
@@ -437,10 +437,9 @@ def _run_impl() -> int:
         "--filename",
         metavar="REGEX",
         help=(
-            "Search only files whose name without its extension matches this "
-            + "regular expression. For archives, it is applied to the archive "
-            + "name (with its archive suffix removed) and separately to each "
-            + "member-name stem."
+            "Search only files whose full filename, including its extension, "
+            + "matches this regular expression. For archives, it is applied "
+            + "separately to the archive filename and each member filename."
         ),
     )
 
@@ -923,7 +922,7 @@ def _run_impl() -> int:
             nested_suffix = archive_suffix(member_name)
             if nested_suffix is not None:
                 # The member's directory filters apply before expanding its
-                # contents; its full archive suffix determines its filename stem.
+                # contents; its full archive suffix is part of its filename.
                 member_extension = Path(member_name).suffix.lower()
                 member_path_included = is_searchable_archive_member(
                     member_name,
@@ -936,10 +935,11 @@ def _run_impl() -> int:
                     pathname_patterns=pathname_patterns,
                     archive_display_path=archive_filter_display_path,
                 )
-                nested_stem = member_name[: -len(nested_suffix)]
                 if member_path_included and (
                     filename_pattern is None
-                    or filename_pattern.search(Path(nested_stem).name)
+                    or filename_pattern.search(
+                        PurePosixPath(member_name.replace("\\", "/")).name
+                    )
                 ):
                     assert nested_archive_root is not None
                     nested_archive_count += 1

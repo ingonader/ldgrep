@@ -1480,7 +1480,12 @@ def test_run_searches_members_in_recursively_nested_archives(
         archive.writestr("middle.zip", middle_archive.getvalue())
 
     _prepare_cli(
-        monkeypatch, "nested archive", str(outer_archive), "--include-archives"
+        monkeypatch,
+        "nested archive",
+        str(outer_archive),
+        "--include-archives",
+        "--filename",
+        r"^(outer|middle|inner)\.zip$|^needle\.md$",
     )
 
     assert ldgrep._run() == 0

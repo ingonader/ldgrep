@@ -94,11 +94,11 @@ def test_is_allowed_extension(suffix: str, expected: bool) -> None:
     )
 
 
-def test_collect_archives_finds_supported_archives_and_filters_stems(
+def test_collect_archives_finds_supported_archives_and_filters_filenames(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     archives = archive_handling.collect_archives(
-        [str(DATA_DIR)], filename_pattern=re.compile("^Archive$")
+        [str(DATA_DIR)], filename_pattern=re.compile(r"^Archive\..+$")
     )
 
     assert {path.name for path in archives} == {
@@ -112,6 +112,14 @@ def test_collect_archives_finds_supported_archives_and_filters_stems(
     }
     assert all(path.is_absolute() for path in archives)
     assert capsys.readouterr().err == ""
+
+
+def test_collect_archives_filename_pattern_includes_complete_suffix() -> None:
+    archives = archive_handling.collect_archives(
+        [str(DATA_DIR)], filename_pattern=re.compile(r"^Archive\.tar\.gz$")
+    )
+
+    assert [path.name for path in archives] == ["Archive.tar.gz"]
 
 
 def test_collect_archives_deduplicates_and_sorts_inputs(
@@ -281,6 +289,13 @@ def test_compressed_stream_lists_and_copies_sample_content(
             re.compile("mariner"),
             False,
             False,
+        ),
+        (
+            "folder/moby-dick.md",
+            [re.compile(r"\.md")],
+            re.compile(r"^moby-dick\.md$"),
+            False,
+            True,
         ),
         ("moby-dick", [re.compile(r"\.txt")], None, True, True),
         ("moby-dick", [re.compile(r"\.md")], None, True, False),

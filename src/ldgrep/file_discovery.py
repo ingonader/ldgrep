@@ -213,7 +213,7 @@ def collect_files(
             an extension. `allimg`, `images`, and `allimages` select all supported
             image extensions. `None` selects the default extensions.
         filename_pattern: Optional regular expression matched against each
-            filename stem.
+            filename, including its extension.
         sort_spec: Sort key (`a`, `c`, `t`, or `u`) and optional reverse flag
             (`r`).
         exclude_patterns: Optional expressions matched against relative
@@ -303,7 +303,7 @@ def collect_files(
                 )
                 and (
                     filename_pattern is None
-                    or filename_pattern.search(path.stem)
+                    or filename_pattern.search(path.name)
                 )
                 and is_allowed_candidate(path)
             ):
@@ -369,7 +369,7 @@ def collect_files(
                             )
                             and (
                                 filename_pattern is None
-                                or filename_pattern.search(candidate.stem)
+                                or filename_pattern.search(candidate.name)
                             )
                             and is_allowed_candidate(candidate)
                         ):
