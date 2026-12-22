@@ -52,7 +52,7 @@ from .output import (
 from .text_matching import compile_search_pattern, search_file
 
 _logging_handler: logging.Handler | None = None
-_output_path: Path | None = None
+_output_paths: list[Path] | None = None
 _output_capture: OutputCapture | None = None
 
 
@@ -73,6 +73,31 @@ def parse_output_filename(value: str) -> str:
             "supported output formats are HTML (.html, .htm) and Markdown (.md)"
         )
     return value
+
+
+def _option_is_provided(action: argparse.Action, argv: list[str]) -> bool:
+    """Check whether argv explicitly supplies one of an action's options.
+
+    Args:
+        action: Parser action whose option strings are checked.
+        argv: Command-line arguments to inspect.
+
+    Returns:
+        Whether any of the action's option strings appears in ``argv``.
+    """
+    for argument in argv:
+        if argument == "--":
+            return False
+        for option in action.option_strings:
+            if argument == option:
+                return True
+            if option.startswith("--") and argument.startswith(f"{option}="):
+                return True
+            if len(option) == 2 and option.startswith("-") and argument.startswith(
+                option
+            ):
+                return True
+    return False
 
 
 def configure_logging(level: str = "WARNING") -> None:
@@ -247,6 +272,31 @@ def _load_config_defaults(parser: ldgrepArgumentParser, argv: list[str]) -> None
             )
         configured_options[action.dest] = name
         config_value = value
+        if action.dest == "output":
+            if isinstance(value, str):
+                output_values = [value]
+            elif isinstance(value, list) and all(
+                isinstance(item, str) for item in value
+            ):
+                output_values = value
+            else:
+                parser.error(
+                    f"configuration option {name!r} must be a string or "
+                    "an array of strings"
+                )
+            try:
+                config_value = [
+                    action.type(item) if action.type is not None else item
+                    for item in output_values
+                ]
+            except (argparse.ArgumentTypeError, TypeError, ValueError) as exc:
+                parser.error(
+                    f"invalid value for configuration option {name!r}: {exc}"
+                )
+            if not _option_is_provided(action, argv):
+                defaults[action.dest] = config_value
+            continue
+
         if action.nargs == 0:
             valid_type = isinstance(value, bool)
             expected_type = "a boolean"
@@ -322,11 +372,12 @@ def _run_impl() -> int:
     parser.add_argument(
         "-o",
         "--output",
+        action="append",
         type=parse_output_filename,
         metavar="FILENAME",
         help=(
             "Also write the search output to an HTML (.html, .htm) or "
-            "Markdown (.md) file."
+            "Markdown (.md) file. May be specified more than once."
         ),
     )
 
@@ -692,9 +743,9 @@ def _run_impl() -> int:
 
     # Parse and normalize command-line options before discovering input files.
     args = parser.parse_args()
-    global _output_path
-    _output_path = Path(args.output) if args.output is not None else None
-    if _output_path is not None and _output_capture is not None:
+    global _output_paths
+    _output_paths = [Path(path) for path in args.output] if args.output else None
+    if _output_paths is not None and _output_capture is not None:
         _output_capture.start_capture()
     configure_logging(args.log_level)
     tool_messages = ToolMessageCollector(args.tool_warnings, args.tool_errors)
@@ -1175,8 +1226,8 @@ def _run_impl() -> int:
 
 def _run() -> int:
     """Run the application while optionally capturing stdout for HTML output."""
-    global _output_capture, _output_path
-    _output_path = None
+    global _output_capture, _output_paths
+    _output_paths = None
     original_stdout = sys.stdout
     captured_stdout = OutputCapture(original_stdout)
     _output_capture = captured_stdout
@@ -1187,12 +1238,13 @@ def _run() -> int:
         sys.stdout = original_stdout
         _output_capture = None
         set_common_search_path(None)
-        if _output_path is not None:
+        if _output_paths is not None:
             output_text = captured_stdout.getvalue()
-            if _output_path.suffix.lower() == ".md":
-                write_markdown_output(_output_path, output_text)
-            else:
-                write_html_output(_output_path, output_text)
+            for output_path in _output_paths:
+                if output_path.suffix.lower() == ".md":
+                    write_markdown_output(output_path, output_text)
+                else:
+                    write_html_output(output_path, output_text)
 
 
 def main() -> int:

@@ -97,6 +97,10 @@ def test_config_sets_defaults_and_command_line_overrides_them(
     [
         ("unknown_option = true\n", "unknown configuration option"),
         ("color = 1\n", "configuration option 'color' must be a string"),
+        (
+            "output = [1]\n",
+            "configuration option 'output' must be a string or an array of strings",
+        ),
         ('color = "invalid"\n', "invalid value for configuration option 'color'"),
         ('ignore_case = "yes"\n', "configuration option 'ignore_case' must be a boolean"),
         ("ignore_case = true\ni = false\n", "both refer to 'ignore_case'"),
@@ -426,6 +430,83 @@ def test_run_writes_colored_html_with_clickable_file_link(
     assert "color: #0000ff" in html_output
     assert "color: #ff0000" in html_output
     assert "needle" in html_output
+
+
+def test_run_writes_multiple_output_formats(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    document = tmp_path / "marked document.md"
+    document.write_text("needle\n", encoding="utf-8")
+    markdown_file = tmp_path / "results.md"
+    html_file = tmp_path / "results.html"
+    _prepare_cli(
+        monkeypatch,
+        "needle",
+        str(document),
+        "-o",
+        str(markdown_file),
+        "--output",
+        str(html_file),
+    )
+
+    assert ldgrep._run() == 0
+
+    assert "needle" in markdown_file.read_text(encoding="utf-8")
+    assert "needle" in html_file.read_text(encoding="utf-8")
+
+
+def test_config_accepts_multiple_output_files(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    document = tmp_path / "document.md"
+    document.write_text("needle\n", encoding="utf-8")
+    markdown_file = tmp_path / "config-output.md"
+    html_file = tmp_path / "config-output.html"
+    config = tmp_path / "ldgrep.toml"
+    config.write_text(
+        f'output = ["{markdown_file}", "{html_file}"]\n',
+        encoding="utf-8",
+    )
+    _prepare_cli(
+        monkeypatch,
+        "--config",
+        str(config),
+        "needle",
+        str(document),
+    )
+
+    assert ldgrep._run() == 0
+
+    assert "needle" in markdown_file.read_text(encoding="utf-8")
+    assert "needle" in html_file.read_text(encoding="utf-8")
+
+
+def test_command_line_output_overrides_configured_output(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    document = tmp_path / "document.md"
+    document.write_text("needle\n", encoding="utf-8")
+    config_output = tmp_path / "config-output.md"
+    command_line_output = tmp_path / "command-line-output.html"
+    config = tmp_path / "ldgrep.toml"
+    config.write_text(f'output = ["{config_output}"]\n', encoding="utf-8")
+    _prepare_cli(
+        monkeypatch,
+        "--config",
+        str(config),
+        "needle",
+        str(document),
+        "-o",
+        str(command_line_output),
+    )
+
+    assert ldgrep._run() == 0
+
+    assert not config_output.exists()
+    assert "needle" in command_line_output.read_text(encoding="utf-8")
 
 
 def test_run_writes_markdown_with_colored_clickable_file_link(
